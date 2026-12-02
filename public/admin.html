@@ -1153,7 +1153,11 @@ function downloadDrawerQR() {
 function downloadLabeledQR(refCode, qrUrl, courseName) {
   const size = 600;
   const padding = 24;
-  const labelHeight = 46;
+  // At the placard's actual print width (~1.54"), this canvas's pixels work
+  // out to roughly 390 DPI, so the label font needs to be sized well above
+  // what looks right on screen — 48px here prints at only ~8pt.
+  const fontSize = 48;
+  const labelHeight = 72;
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
@@ -1167,8 +1171,8 @@ function downloadLabeledQR(refCode, qrUrl, courseName) {
 
     ctx.textAlign = 'center';
     ctx.fillStyle = '#1A4A2E';
-    ctx.font = '600 22px -apple-system, Helvetica, Arial, sans-serif';
-    ctx.fillText(courseName || '', canvas.width / 2, padding + size + labelHeight / 2 + 8);
+    ctx.font = `700 ${fontSize}px -apple-system, Helvetica, Arial, sans-serif`;
+    ctx.fillText(courseName || '', canvas.width / 2, padding + size + labelHeight / 2 + fontSize * 0.36);
 
     const a = document.createElement('a');
     try {
