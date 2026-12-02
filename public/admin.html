@@ -1139,11 +1139,51 @@ function toggleDrawerQR() {
 function downloadDrawerQR() {
   const refCode = currentDrawerPartner.referral_code;
   const qrUrl   = `https://www.teewager.io/app?ref=${refCode}`;
-  const a = document.createElement('a');
-  a.href = `https://api.qrserver.com/v1/create-qr-code/?size=600x600&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
-  a.download = `teewager-qr-${refCode}.png`;
-  a.target = '_blank';
-  a.click();
+  downloadLabeledQR(refCode, qrUrl, currentDrawerPartner.course_name);
+}
+
+// A bare QR PNG is easy to mis-apply to the wrong course once it's off
+// screen (printed, emailed, sitting in a Downloads folder) — the batch
+// Print QR Sheet / Stickers flows already print the course name under each
+// QR for exactly this reason, so single downloads get the same label baked
+// into the image instead of just linking straight to the raw QR. Kept to
+// just the course name in small print (no city/state/ref code) since this
+// PNG drops straight into the placard's 1.54"x1.54" QR insert — anything
+// bigger eats into marketing material real estate.
+function downloadLabeledQR(refCode, qrUrl, courseName) {
+  const size = 600;
+  const padding = 24;
+  const labelHeight = 46;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = size + padding * 2;
+    canvas.height = size + padding * 2 + labelHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, padding, padding, size, size);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#1A4A2E';
+    ctx.font = '600 22px -apple-system, Helvetica, Arial, sans-serif';
+    ctx.fillText(courseName || '', canvas.width / 2, padding + size + labelHeight / 2 + 8);
+
+    const a = document.createElement('a');
+    try {
+      a.href = canvas.toDataURL('image/png');
+    } catch (e) {
+      // Canvas got tainted (e.g. the QR API blocked CORS) — fall back to
+      // the bare QR rather than leaving the download silently do nothing.
+      a.href = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+      a.target = '_blank';
+    }
+    a.download = `teewager-qr-${refCode}.png`;
+    a.click();
+  };
+  img.onerror = () => alert('Could not generate the QR image. Please try again.');
+  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
 }
 
 async function clearRegistered() {
@@ -1414,7 +1454,9 @@ async function submitAddPartner() {
     const qrUrl = `https://www.teewager.io/app?ref=${refCode}`;
     document.getElementById('add-qr-url').textContent = qrUrl;
     document.getElementById('add-ref-code-display').textContent = refCode;
-    document.getElementById('add-result').style.display = 'block';
+    const addResult = document.getElementById('add-result');
+    addResult.dataset.courseName = name;
+    addResult.style.display = 'block';
     btn.style.display = 'none';
     document.getElementById('add-qr-canvas').src =
       `https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
@@ -1438,11 +1480,8 @@ function copyQR(btn) {
 function downloadQR() {
   const refCode = document.getElementById('add-ref-code-display').textContent;
   const url = document.getElementById('add-qr-url').textContent;
-  const a = document.createElement('a');
-  a.href = `https://api.qrserver.com/v1/create-qr-code/?size=600x600&color=1A4A2E&data=${encodeURIComponent(url)}`;
-  a.download = `teewager-qr-${refCode}.png`;
-  a.target = '_blank';
-  a.click();
+  const addResult = document.getElementById('add-result');
+  downloadLabeledQR(refCode, url, addResult.dataset.courseName);
 }
 
 // ── Bulk Import ───────────────────────────────────────────────────────────────
