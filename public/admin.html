@@ -1157,7 +1157,9 @@ function downloadLabeledQR(refCode, qrUrl, courseName) {
   // out to roughly 390 DPI, so the label font needs to be sized well above
   // what looks right on screen — 48px here prints at only ~8pt.
   const fontSize = 48;
-  const labelHeight = 72;
+  // Matches the placard's finalized 1.54"W x 1.75"H QR insert exactly
+  // (648px wide square + this strip == that ratio).
+  const labelHeight = 88;
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
@@ -1632,8 +1634,6 @@ function printQRSheet() {
       <div style="break-inside:avoid;display:flex;flex-direction:column;align-items:center;border:1px solid #ccc;border-radius:8px;padding:16px;width:200px;text-align:center;">
         <img src="${imgSrc}" width="160" height="160" style="border-radius:4px;" />
         <div style="font-size:12px;font-weight:700;color:#1A4A2E;margin-top:8px;line-height:1.3;">${esc(p.course_name)}</div>
-        <div style="font-size:11px;color:#666;margin-top:2px;">${esc(p.city||'')}${p.city&&p.state?', ':''}${esc(p.state||'')}</div>
-        <div style="font-size:10px;color:#999;font-family:monospace;margin-top:4px;">${esc(p.referral_code||'')}</div>
       </div>`;
   }).join('');
 
