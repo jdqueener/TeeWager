@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>TeeWager Admin — Partner Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #F0F4F0; color: #1A1A1A; min-height: 100vh; }
@@ -428,7 +429,8 @@
             <div class="qr-code-url" id="add-qr-url" style="font-size:11px;margin-bottom:12px;"></div>
             <button type="button" class="copy-btn" onclick="copyQR(this)" style="margin-bottom:8px;display:block;">Copy URL</button>
             <button type="button" class="copy-btn" onclick="downloadQR('small')" style="background:#2D6B44;margin-bottom:8px;display:block;">⬇ Download QR PNG (small sign)</button>
-            <button type="button" class="copy-btn" onclick="downloadQR('yard')" style="background:#2D6B44;">⬇ Download QR PNG (yard sign)</button>
+            <button type="button" class="copy-btn" onclick="downloadQR('yard')" style="background:#2D6B44;margin-bottom:8px;display:block;">⬇ Download QR PNG (yard sign)</button>
+            <button type="button" class="copy-btn" onclick="downloadYardPDF()" style="background:#2D6B44;">⬇ Download Yard Sign PDF (print-ready)</button>
           </div>
         </div>
       </div>
@@ -672,8 +674,9 @@
         <img id="drawer-qr-canvas" style="border-radius:8px;border:1px solid #E0E0D8;width:160px;height:160px;" />
         <div>
           <div style="font-size:12px;color:#555;margin-bottom:8px;" id="drawer-qr-url-display"></div>
-          <button type="button" onclick="downloadDrawerQR('small')" style="padding:7px 14px;background:#1A4A2E;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;margin-right:8px;">⬇ Small sign PNG</button>
-          <button type="button" onclick="downloadDrawerQR('yard')" style="padding:7px 14px;background:#1A4A2E;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;">⬇ Yard sign PNG</button>
+          <button type="button" onclick="downloadDrawerQR('small')" style="padding:7px 14px;background:#1A4A2E;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;margin-right:8px;margin-bottom:8px;">⬇ Small sign PNG</button>
+          <button type="button" onclick="downloadDrawerQR('yard')" style="padding:7px 14px;background:#1A4A2E;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;margin-right:8px;margin-bottom:8px;">⬇ Yard sign PNG</button>
+          <button type="button" onclick="downloadDrawerYardSignPDF()" style="padding:7px 14px;background:#1A4A2E;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:8px;">⬇ Yard sign PDF (print-ready)</button>
         </div>
       </div>
     </div>
@@ -1166,26 +1169,31 @@ const QR_LABEL_PROFILES = {
   yard:  { apiSize: 600, qrBoxSize: 2000, padding: 80, canvasWidth: 2160, canvasHeight: 2592, fontSize: 160 }, // 5"W x 6"H
 };
 
+function buildLabelCanvas(img, profile, courseName) {
+  const { qrBoxSize, padding, canvasWidth, canvasHeight, fontSize } = QR_LABEL_PROFILES[profile] || QR_LABEL_PROFILES.small;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvasWidth;
+  canvas.height = canvasHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, padding, padding, qrBoxSize, qrBoxSize);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#1A4A2E';
+  ctx.font = `700 ${fontSize}px -apple-system, Helvetica, Arial, sans-serif`;
+  const labelHeight = canvasHeight - canvasWidth;
+  ctx.fillText(courseName || '', canvas.width / 2, padding + qrBoxSize + labelHeight / 2 + fontSize * 0.36);
+  return canvas;
+}
+
 function downloadLabeledQR(refCode, qrUrl, courseName, profile = 'small') {
-  const { apiSize, qrBoxSize, padding, canvasWidth, canvasHeight, fontSize } = QR_LABEL_PROFILES[profile] || QR_LABEL_PROFILES.small;
+  const { apiSize } = QR_LABEL_PROFILES[profile] || QR_LABEL_PROFILES.small;
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvasWidth;
-    canvas.height = canvasHeight;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(img, padding, padding, qrBoxSize, qrBoxSize);
-
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#1A4A2E';
-    ctx.font = `700 ${fontSize}px -apple-system, Helvetica, Arial, sans-serif`;
-    const labelHeight = canvasHeight - canvasWidth;
-    ctx.fillText(courseName || '', canvas.width / 2, padding + qrBoxSize + labelHeight / 2 + fontSize * 0.36);
-
+    const canvas = buildLabelCanvas(img, profile, courseName);
     const a = document.createElement('a');
     try {
       a.href = canvas.toDataURL('image/png');
@@ -1200,6 +1208,64 @@ function downloadLabeledQR(refCode, qrUrl, courseName, profile = 'small') {
   };
   img.onerror = () => alert('Could not generate the QR image. Please try again.');
   img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+}
+
+// Avery Presta 94257 — 5"W x 6"H yard sign labels, two per 8.5"x11" sheet,
+// die-cut as landscape 6"W x 5"H cells (1.25" left/right margin, 0.5" top/
+// bottom margin, no gap between the two rows). The finished label reads
+// portrait, so our portrait artwork gets rotated 90° to match the sheet's
+// cell orientation — a plain canvas-to-canvas transpose (no resampling),
+// so the QR itself is never stretched or resized. Both cells get the same
+// course's label — this is a single-course "print 2 of this sign" action,
+// not a 2-up batch of different courses.
+const YARD_SHEET = {
+  width: 8.5, height: 11,
+  cellWidth: 6, cellHeight: 5,
+  marginX: 1.25, marginY: 0.5,
+};
+
+function downloadYardSignPDF(refCode, qrUrl, courseName) {
+  const { apiSize } = QR_LABEL_PROFILES.yard;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    const portrait = buildLabelCanvas(img, 'yard', courseName);
+
+    const rotated = document.createElement('canvas');
+    rotated.width = portrait.height;
+    rotated.height = portrait.width;
+    const rctx = rotated.getContext('2d');
+    rctx.imageSmoothingEnabled = false;
+    rctx.translate(rotated.width, 0);
+    rctx.rotate(Math.PI / 2);
+    rctx.drawImage(portrait, 0, 0);
+
+    let dataUrl;
+    try {
+      dataUrl = rotated.toDataURL('image/png');
+    } catch (e) {
+      alert('Could not build the yard sign PDF. Please try again.');
+      return;
+    }
+
+    if (!window.jspdf) {
+      alert('PDF library failed to load. Check your connection and try again.');
+      return;
+    }
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'in', format: [YARD_SHEET.width, YARD_SHEET.height], orientation: 'portrait' });
+    doc.addImage(dataUrl, 'PNG', YARD_SHEET.marginX, YARD_SHEET.marginY, YARD_SHEET.cellWidth, YARD_SHEET.cellHeight, undefined, 'SLOW');
+    doc.addImage(dataUrl, 'PNG', YARD_SHEET.marginX, YARD_SHEET.marginY + YARD_SHEET.cellHeight, YARD_SHEET.cellWidth, YARD_SHEET.cellHeight, undefined, 'SLOW');
+    doc.save(`teewager-yardsign-${refCode}.pdf`);
+  };
+  img.onerror = () => alert('Could not generate the QR image. Please try again.');
+  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+}
+
+function downloadDrawerYardSignPDF() {
+  const refCode = currentDrawerPartner.referral_code;
+  const qrUrl   = `https://www.teewager.io/app?ref=${refCode}`;
+  downloadYardSignPDF(refCode, qrUrl, currentDrawerPartner.course_name);
 }
 
 async function clearRegistered() {
@@ -1498,6 +1564,13 @@ function downloadQR(profile) {
   const url = document.getElementById('add-qr-url').textContent;
   const addResult = document.getElementById('add-result');
   downloadLabeledQR(refCode, url, addResult.dataset.courseName, profile);
+}
+
+function downloadYardPDF() {
+  const refCode = document.getElementById('add-ref-code-display').textContent;
+  const url = document.getElementById('add-qr-url').textContent;
+  const addResult = document.getElementById('add-result');
+  downloadYardSignPDF(refCode, url, addResult.dataset.courseName);
 }
 
 // ── Bulk Import ───────────────────────────────────────────────────────────────
