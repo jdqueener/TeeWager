@@ -132,8 +132,14 @@
   }
   .hero-sub {
     font-size: clamp(1rem, 2.5vw, 1.2rem);
-    color: var(--slate-mid); max-width: 520px;
+    color: var(--slate-mid); max-width: 560px;
     margin: 0 auto 40px; line-height: 1.7;
+  }
+  .hero-image {
+    width: 100%; max-width: 440px; height: auto;
+    border-radius: 20px;
+    box-shadow: 0 12px 32px rgba(20,67,42,.22);
+    margin-bottom: 28px;
   }
   .hero-actions {
     display: flex; gap: 12px; align-items: center;
@@ -505,9 +511,11 @@
 
 <!-- HERO -->
 <section class="hero">
+  <img class="hero-image" src="/hero-auth.webp" alt="TeeWager — Score it. Track it. Settle it." width="1468" height="1071" />
+
   <div class="hero-eyebrow">🫘 Beans &nbsp;·&nbsp; ⛳ Nassau</div>
   <h1>Make every<br><em>round count.</em></h1>
-  <p class="hero-sub">Two ways to wager with your group — classic Beans side bets or Nassau match play. Track everything hole by hole and settle up at the bar with one tap.</p>
+  <p class="hero-sub">Play the "Beans" game where you set the bean value you're playing for, then earn Beans for Skins, Long Drive, KP, Flag Length Putt, Birdies and more, solo or as a Scramble. Or run a classic Nassau, your call on Match Play or Stroke Play. Either way, settling up at the end is effortless — one tap shows exactly who came out on top.</p>
 
   <!-- Native app store badges — live as of Dec 2026 (both platforms approved).
        Promoted above the web CTA: most visitors here are scanning a QR code
