@@ -427,7 +427,8 @@
             <div style="font-size:12px;color:#555;margin-bottom:6px;">QR URL</div>
             <div class="qr-code-url" id="add-qr-url" style="font-size:11px;margin-bottom:12px;"></div>
             <button type="button" class="copy-btn" onclick="copyQR(this)" style="margin-bottom:8px;display:block;">Copy URL</button>
-            <button type="button" class="copy-btn" onclick="downloadQR()" style="background:#2D6B44;">⬇ Download QR PNG</button>
+            <button type="button" class="copy-btn" onclick="downloadQR('small')" style="background:#2D6B44;margin-bottom:8px;display:block;">⬇ Download QR PNG (small sign)</button>
+            <button type="button" class="copy-btn" onclick="downloadQR('yard')" style="background:#2D6B44;">⬇ Download QR PNG (yard sign)</button>
           </div>
         </div>
       </div>
@@ -671,7 +672,8 @@
         <img id="drawer-qr-canvas" style="border-radius:8px;border:1px solid #E0E0D8;width:160px;height:160px;" />
         <div>
           <div style="font-size:12px;color:#555;margin-bottom:8px;" id="drawer-qr-url-display"></div>
-          <button type="button" onclick="downloadDrawerQR()" style="padding:7px 14px;background:#1A4A2E;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;">⬇ Download PNG</button>
+          <button type="button" onclick="downloadDrawerQR('small')" style="padding:7px 14px;background:#1A4A2E;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;margin-right:8px;">⬇ Small sign PNG</button>
+          <button type="button" onclick="downloadDrawerQR('yard')" style="padding:7px 14px;background:#1A4A2E;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;">⬇ Yard sign PNG</button>
         </div>
       </div>
     </div>
@@ -1136,10 +1138,10 @@ function toggleDrawerQR() {
   }
 }
 
-function downloadDrawerQR() {
+function downloadDrawerQR(profile) {
   const refCode = currentDrawerPartner.referral_code;
   const qrUrl   = `https://www.teewager.io/app?ref=${refCode}`;
-  downloadLabeledQR(refCode, qrUrl, currentDrawerPartner.course_name);
+  downloadLabeledQR(refCode, qrUrl, currentDrawerPartner.course_name, profile);
 }
 
 // A bare QR PNG is easy to mis-apply to the wrong course once it's off
@@ -1147,35 +1149,42 @@ function downloadDrawerQR() {
 // Print QR Sheet / Stickers flows already print the course name under each
 // QR for exactly this reason, so single downloads get the same label baked
 // into the image instead of just linking straight to the raw QR. Kept to
-// just the course name in small print (no city/state/ref code) since this
-// PNG drops straight into the placard's 1.54"x1.54" QR insert — anything
-// bigger eats into marketing material real estate.
-function downloadLabeledQR(refCode, qrUrl, courseName) {
-  const size = 600;
-  const padding = 24;
-  // At the placard's actual print width (~1.54"), this canvas's pixels work
-  // out to roughly 390 DPI, so the label font needs to be sized well above
-  // what looks right on screen — 48px here prints at only ~8pt.
-  const fontSize = 48;
-  // Matches the placard's finalized 1.5"W x 1.75"H QR insert exactly
-  // (648px wide square + this strip == that ratio) — fills the label
-  // edge-to-edge with no wasted margin.
-  const labelHeight = 108;
+// just the course name in small print (no city/state/ref code) since the
+// "small" profile drops straight into the placard's 1.5"W x 1.75"H QR
+// insert — anything bigger eats into marketing material real estate.
+//
+// Both profiles fetch the QR from the free api.qrserver.com API at the
+// same 600x600 size we've already shipped and printed from successfully,
+// rather than requesting a much larger size directly — the free tier's
+// actual size ceiling isn't documented, and risking a silent cap/error on
+// the yard-sign size isn't worth it. The "yard" profile instead draws that
+// same 600px source into a much bigger box with imageSmoothingEnabled off,
+// so the upscale stays crisp — a QR code is just solid blocks, so
+// nearest-neighbor scaling loses nothing a scanner needs.
+const QR_LABEL_PROFILES = {
+  small: { apiSize: 600, qrBoxSize: 600,  padding: 24, canvasWidth: 648,  canvasHeight: 756,  fontSize: 48  }, // 1.5"W x 1.75"H
+  yard:  { apiSize: 600, qrBoxSize: 2000, padding: 80, canvasWidth: 2160, canvasHeight: 2592, fontSize: 160 }, // 5"W x 6"H
+};
+
+function downloadLabeledQR(refCode, qrUrl, courseName, profile = 'small') {
+  const { apiSize, qrBoxSize, padding, canvasWidth, canvasHeight, fontSize } = QR_LABEL_PROFILES[profile] || QR_LABEL_PROFILES.small;
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
     const canvas = document.createElement('canvas');
-    canvas.width = size + padding * 2;
-    canvas.height = size + padding * 2 + labelHeight;
+    canvas.width = canvasWidth;
+    canvas.height = canvasHeight;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, padding, padding, size, size);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, padding, padding, qrBoxSize, qrBoxSize);
 
     ctx.textAlign = 'center';
     ctx.fillStyle = '#1A4A2E';
     ctx.font = `700 ${fontSize}px -apple-system, Helvetica, Arial, sans-serif`;
-    ctx.fillText(courseName || '', canvas.width / 2, padding + size + labelHeight / 2 + fontSize * 0.36);
+    const labelHeight = canvasHeight - canvasWidth;
+    ctx.fillText(courseName || '', canvas.width / 2, padding + qrBoxSize + labelHeight / 2 + fontSize * 0.36);
 
     const a = document.createElement('a');
     try {
@@ -1183,14 +1192,14 @@ function downloadLabeledQR(refCode, qrUrl, courseName) {
     } catch (e) {
       // Canvas got tainted (e.g. the QR API blocked CORS) — fall back to
       // the bare QR rather than leaving the download silently do nothing.
-      a.href = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+      a.href = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
       a.target = '_blank';
     }
-    a.download = `teewager-qr-${refCode}.png`;
+    a.download = `teewager-qr-${profile}-${refCode}.png`;
     a.click();
   };
   img.onerror = () => alert('Could not generate the QR image. Please try again.');
-  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
 }
 
 async function clearRegistered() {
@@ -1484,11 +1493,11 @@ function copyQR(btn) {
   });
 }
 
-function downloadQR() {
+function downloadQR(profile) {
   const refCode = document.getElementById('add-ref-code-display').textContent;
   const url = document.getElementById('add-qr-url').textContent;
   const addResult = document.getElementById('add-result');
-  downloadLabeledQR(refCode, url, addResult.dataset.courseName);
+  downloadLabeledQR(refCode, url, addResult.dataset.courseName, profile);
 }
 
 // ── Bulk Import ───────────────────────────────────────────────────────────────
