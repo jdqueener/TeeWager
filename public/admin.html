@@ -430,7 +430,8 @@
             <button type="button" class="copy-btn" onclick="copyQR(this)" style="margin-bottom:8px;display:block;">Copy URL</button>
             <button type="button" class="copy-btn" onclick="downloadQR('small')" style="background:#2D6B44;margin-bottom:8px;display:block;">⬇ Download QR PNG (small sign)</button>
             <button type="button" class="copy-btn" onclick="downloadQR('yard')" style="background:#2D6B44;margin-bottom:8px;display:block;">⬇ Download QR PNG (yard sign)</button>
-            <button type="button" class="copy-btn" onclick="downloadYardPDF()" style="background:#2D6B44;">⬇ Download Yard Sign PDF (print-ready)</button>
+            <button type="button" class="copy-btn" onclick="downloadYardPDF()" style="background:#2D6B44;margin-bottom:8px;display:block;">⬇ Download Yard Sign PDF (print-ready)</button>
+            <button type="button" class="copy-btn" onclick="downloadSmallPDF()" style="background:#2D6B44;">⬇ Download Small Sign PDF (25 per sheet)</button>
           </div>
         </div>
       </div>
@@ -676,7 +677,8 @@
           <div style="font-size:12px;color:#555;margin-bottom:8px;" id="drawer-qr-url-display"></div>
           <button type="button" onclick="downloadDrawerQR('small')" style="padding:7px 14px;background:#1A4A2E;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;margin-right:8px;margin-bottom:8px;">⬇ Small sign PNG</button>
           <button type="button" onclick="downloadDrawerQR('yard')" style="padding:7px 14px;background:#1A4A2E;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;margin-right:8px;margin-bottom:8px;">⬇ Yard sign PNG</button>
-          <button type="button" onclick="downloadDrawerYardSignPDF()" style="padding:7px 14px;background:#1A4A2E;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:8px;">⬇ Yard sign PDF (print-ready)</button>
+          <button type="button" onclick="downloadDrawerYardSignPDF()" style="padding:7px 14px;background:#1A4A2E;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;margin-right:8px;margin-bottom:8px;">⬇ Yard sign PDF (print-ready)</button>
+          <button type="button" onclick="downloadDrawerSmallSignPDF()" style="padding:7px 14px;background:#1A4A2E;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:8px;">⬇ Small sign PDF (25 per sheet)</button>
         </div>
       </div>
     </div>
@@ -1268,6 +1270,61 @@ function downloadDrawerYardSignPDF() {
   downloadYardSignPDF(refCode, qrUrl, currentDrawerPartner.course_name);
 }
 
+// Avery 94280 — 1.5"W x 1.75"H small labels, 25 per 8.5"x11" sheet (5 cols
+// x 5 rows), die-cut in the same portrait orientation the artwork already
+// renders in, so unlike the yard sign this needs no rotation. Margins/gaps
+// are Avery's own published values; cell position = margin + index * pitch
+// (pitch = label size + gap), per sheet. Fills the whole sheet with this
+// one course's label — same "print a full sheet of this sign" intent as
+// the yard sign PDF.
+const SMALL_SHEET = {
+  width: 8.5, height: 11,
+  cellWidth: 1.5, cellHeight: 1.75,
+  marginX: 0.375, marginY: 1.0,
+  pitchX: 1.5625, pitchY: 1.8125,
+  cols: 5, rows: 5,
+};
+
+function downloadSmallSignPDF(refCode, qrUrl, courseName) {
+  const { apiSize } = QR_LABEL_PROFILES.small;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    const canvas = buildLabelCanvas(img, 'small', courseName);
+
+    let dataUrl;
+    try {
+      dataUrl = canvas.toDataURL('image/png');
+    } catch (e) {
+      alert('Could not build the small sign PDF. Please try again.');
+      return;
+    }
+
+    if (!window.jspdf) {
+      alert('PDF library failed to load. Check your connection and try again.');
+      return;
+    }
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'in', format: [SMALL_SHEET.width, SMALL_SHEET.height], orientation: 'portrait' });
+    for (let row = 0; row < SMALL_SHEET.rows; row++) {
+      for (let col = 0; col < SMALL_SHEET.cols; col++) {
+        const x = SMALL_SHEET.marginX + col * SMALL_SHEET.pitchX;
+        const y = SMALL_SHEET.marginY + row * SMALL_SHEET.pitchY;
+        doc.addImage(dataUrl, 'PNG', x, y, SMALL_SHEET.cellWidth, SMALL_SHEET.cellHeight, undefined, 'SLOW');
+      }
+    }
+    doc.save(`teewager-smallsign-${refCode}.pdf`);
+  };
+  img.onerror = () => alert('Could not generate the QR image. Please try again.');
+  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+}
+
+function downloadDrawerSmallSignPDF() {
+  const refCode = currentDrawerPartner.referral_code;
+  const qrUrl   = `https://www.teewager.io/app?ref=${refCode}`;
+  downloadSmallSignPDF(refCode, qrUrl, currentDrawerPartner.course_name);
+}
+
 async function clearRegistered() {
   if (!currentDrawerPartner) return;
   if (!confirm('Remove self-registered status for this partner?')) return;
@@ -1571,6 +1628,13 @@ function downloadYardPDF() {
   const url = document.getElementById('add-qr-url').textContent;
   const addResult = document.getElementById('add-result');
   downloadYardSignPDF(refCode, url, addResult.dataset.courseName);
+}
+
+function downloadSmallPDF() {
+  const refCode = document.getElementById('add-ref-code-display').textContent;
+  const url = document.getElementById('add-qr-url').textContent;
+  const addResult = document.getElementById('add-result');
+  downloadSmallSignPDF(refCode, url, addResult.dataset.courseName);
 }
 
 // ── Bulk Import ───────────────────────────────────────────────────────────────
