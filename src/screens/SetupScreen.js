@@ -13,7 +13,9 @@ import NativeSelect from '../components/NativeSelect';
 import AccountMenu from '../components/AccountMenu';
 import AuthScreen from './AuthScreen';
 import OnboardingScreen from './OnboardingScreen';
+import QRWelcomeScreen from './QRWelcomeScreen';
 import LastRoundScreen from './LastRoundScreen';
+import { getReferral } from '../utils/referral';
 import { loadSavedPlayers, savePlayer, deleteSavedPlayer, hasOnboarded, setOnboarded, loadGuestFlag, saveGuestFlag, clearGuestFlag, saveCustomDefs, loadBeanPreferences, saveBeanPreferences } from '../utils/storage';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -182,6 +184,12 @@ export default function SetupScreen() {
   const [authVisible, setAuthVisible] = useState(() => !user && !isGuest() || urlMode === 'signin' || urlMode === 'signup');
   const [authInitialMode, setAuthInitialMode] = useState(urlMode === 'signup' ? 'signup' : 'signin');
   const [onboardingVisible, setOnboardingVisible] = useState(false);
+  // A partner course's QR code (?ref=) lands here as a brand-new web visitor
+  // — lead with "download the app" instead of the normal sign-up/sign-in
+  // prompt, unless they followed an explicit /signup or /signin link instead.
+  const [qrWelcomeVisible, setQrWelcomeVisible] = useState(() =>
+    Platform.OS === 'web' && !!getReferral() && !user && !isGuest() && urlMode !== 'signin' && urlMode !== 'signup'
+  );
 
   // Persist "continue as guest" so it's remembered across app launches —
   // sessionStorage (web) has no native equivalent, so native uses AsyncStorage
@@ -602,7 +610,11 @@ export default function SetupScreen() {
           <OnboardingScreen onDone={handleOnboardingDone} />
         </Modal>
 
-        <Modal visible={authVisible} animationType="slide" onRequestClose={() => { markGuest(); setAuthVisible(false); }}>
+        <Modal visible={qrWelcomeVisible} animationType="fade" onRequestClose={() => setQrWelcomeVisible(false)}>
+          <QRWelcomeScreen referralCode={getReferral()} onContinueInBrowser={() => setQrWelcomeVisible(false)} />
+        </Modal>
+
+        <Modal visible={authVisible && !qrWelcomeVisible} animationType="slide" onRequestClose={() => { markGuest(); setAuthVisible(false); }}>
           <AuthScreen onSkip={(asGuest) => { if (asGuest) markGuest(); setAuthVisible(false); }} initialMode={authInitialMode} />
         </Modal>
 

@@ -374,7 +374,19 @@ export function GameProvider({ children }) {
 
   async function refreshProfile(userId) {
     if (!userId) return;
-    const ref = getReferral();
+    let ref = getReferral();
+    // No web ?ref= found — this account may have come from a partner QR's
+    // "download the app" path instead, where the referral code was captured
+    // against this email via capture-qr-lead before the user ever left the
+    // browser (see QRWelcomeScreen). Claim it now that there's a real session.
+    if (!ref) {
+      try {
+        const { data } = await supabase.functions.invoke('resolve-referral');
+        if (data?.referral_code) ref = data.referral_code;
+      } catch (e) {
+        console.warn('resolve-referral failed', e);
+      }
+    }
     await ensureProfile(userId, ref);
     const p = await fetchProfile(userId);
     setProfile(p);
