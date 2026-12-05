@@ -1157,9 +1157,10 @@ function downloadLabeledQR(refCode, qrUrl, courseName) {
   // out to roughly 390 DPI, so the label font needs to be sized well above
   // what looks right on screen — 48px here prints at only ~8pt.
   const fontSize = 48;
-  // Matches the placard's finalized 1.54"W x 1.75"H QR insert exactly
-  // (648px wide square + this strip == that ratio).
-  const labelHeight = 88;
+  // Matches the placard's finalized 1.5"W x 1.75"H QR insert exactly
+  // (648px wide square + this strip == that ratio) — fills the label
+  // edge-to-edge with no wasted margin.
+  const labelHeight = 108;
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
