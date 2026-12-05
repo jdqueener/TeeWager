@@ -15,8 +15,6 @@
       "bundleIdentifier": "io.teewager.app",
       "buildNumber": "22",
       "infoPlist": {
-        "NSCameraUsageDescription": "TeeWager uses your camera to scan QR codes at partner courses.",
-        "NSPhotoLibraryUsageDescription": "TeeWager saves your round results to your photo library.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -24,14 +22,11 @@
       "package": "io.teewager.app",
       "versionCode": 19,
       "adaptiveIcon": {
-        "backgroundColor": "#14432A",
+        "backgroundColor": "#012411",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      },
-      "permissions": [
-        "com.google.android.gms.permission.AD_ID"
-      ]
+      }
     },
     "web": {
       "favicon": "./assets/favicon.png",

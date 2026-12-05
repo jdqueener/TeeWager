@@ -32,7 +32,9 @@
 
   /* Stats row */
   .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 28px; }
-  .stat-card { background: #fff; border-radius: 12px; padding: 20px; border: 1px solid #E0E0D8; }
+  .stat-card { background: #fff; border-radius: 12px; padding: 20px; border: 1px solid #E0E0D8; cursor: pointer; transition: border-color .12s, box-shadow .12s; }
+  .stat-card:hover { border-color: #1A4A2E; }
+  .stat-card.active { border-color: #1A4A2E; border-width: 2px; padding: 19px; box-shadow: 0 0 0 1px #1A4A2E; }
   .stat-label { font-size: 11px; font-weight: 700; color: #888; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 6px; }
   .stat-value { font-size: 28px; font-weight: 900; color: #1A4A2E; }
   .stat-sub   { font-size: 12px; color: #aaa; margin-top: 2px; }
@@ -67,9 +69,11 @@
   .course-code { font-size: 12px; color: #888; margin-top: 1px; font-family: monospace; }
 
   .badge { display: inline-block; padding: 3px 10px; border-radius: 50px; font-size: 11px; font-weight: 700; }
-  .badge-active    { background: #DCFCE7; color: #166534; }
-  .badge-pending   { background: #FEF9C3; color: #854D0E; }
-  .badge-inactive  { background: #F3F4F6; color: #6B7280; }
+  .badge-active       { background: #DCFCE7; color: #166534; }
+  .badge-pending      { background: #FEF9C3; color: #854D0E; }
+  .badge-inactive     { background: #F3F4F6; color: #6B7280; }
+  .badge-registered   { background: #E0F2FE; color: #0369A1; }
+  .badge-needs_review { background: #FEE2E2; color: #DC2626; }
   .badge-prospect  { background: #EFF6FF; color: #1D4ED8; }
   .badge-targeted  { background: #FFF7ED; color: #C2410C; }
   .badge-contacted { background: #F5F3FF; color: #6D28D9; }
@@ -194,32 +198,32 @@
   <div class="container">
     <!-- Stats -->
     <div class="stats-row">
-      <div class="stat-card">
+      <div class="stat-card" id="card-all" onclick="filterByStatCard('all')">
         <div class="stat-label">Total in Pipeline</div>
         <div class="stat-value" id="stat-partners">—</div>
         <div class="stat-sub">all prospects tracked</div>
       </div>
-      <div class="stat-card">
+      <div class="stat-card" id="card-prospect" onclick="filterByStatCard('prospect')">
         <div class="stat-label">Prospect</div>
         <div class="stat-value" id="stat-prospect" style="color:#1D4ED8;">—</div>
         <div class="stat-sub">not yet outreached</div>
       </div>
-      <div class="stat-card">
+      <div class="stat-card" id="card-targeted" onclick="filterByStatCard('targeted')">
         <div class="stat-label">Targeted</div>
         <div class="stat-value" id="stat-targeted" style="color:#C2410C;">—</div>
         <div class="stat-sub">print packet sent</div>
       </div>
-      <div class="stat-card">
+      <div class="stat-card" id="card-contacted" onclick="filterByStatCard('contacted')">
         <div class="stat-label">Contacted</div>
         <div class="stat-value" id="stat-contacted" style="color:#6D28D9;">—</div>
         <div class="stat-sub">email sent</div>
       </div>
-      <div class="stat-card">
+      <div class="stat-card" id="card-converted" onclick="filterByStatCard('converted')">
         <div class="stat-label">Converted</div>
         <div class="stat-value" id="stat-active" style="color:#166534;">—</div>
         <div class="stat-sub">now active partners</div>
       </div>
-      <div class="stat-card">
+      <div class="stat-card" id="card-declined" onclick="filterByStatCard('declined')">
         <div class="stat-label">Declined / No Reply</div>
         <div class="stat-value" id="stat-declined" style="color:#9CA3AF;">—</div>
         <div class="stat-sub">closed or unresponsive</div>
@@ -228,13 +232,15 @@
 
     <div class="controls">
       <input class="search-input" id="search" placeholder="Search course, city, name…" oninput="renderTable()" />
-      <select class="filter-select" id="status-filter" onchange="renderTable()">
+      <select class="filter-select" id="status-filter" onchange="clearQuickFilter(); renderTable()">
         <option value="">All statuses</option>
         <option value="pending">Pending</option>
+        <option value="needs_review">Needs Review</option>
+        <option value="registered">Registered</option>
         <option value="active">Active</option>
         <option value="inactive">Inactive</option>
       </select>
-      <select class="filter-select" id="outreach-stage-filter" onchange="renderTable()">
+      <select class="filter-select" id="outreach-stage-filter" onchange="clearQuickFilter(); renderTable()">
         <option value="">All outreach</option>
         <option value="Prospect">Prospect</option>
         <option value="Targeted">Targeted</option>
@@ -268,6 +274,7 @@
       <span id="bulk-action-count" style="font-weight:700;font-size:14px;"></span>
       <button onclick="bulkEmail()" style="padding:7px 16px;background:#fff;color:#1A4A2E;border:none;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;">✉ Send Email</button>
       <button onclick="openPrintModal()" style="padding:7px 16px;background:#fff;color:#1A4A2E;border:none;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;">🖨 Print Packet</button>
+      <button onclick="bulkDelete()" style="padding:7px 16px;background:#FEF2F2;color:#DC2626;border:1.5px solid #FCA5A5;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;">🗑 Delete</button>
       <button onclick="clearBulkSelection()" style="padding:7px 14px;background:transparent;color:#fff;border:1.5px solid rgba(255,255,255,.5);border-radius:7px;font-size:13px;cursor:pointer;">Clear</button>
     </div>
 
@@ -303,6 +310,10 @@
         <label>Course name *</label>
         <input type="text" id="add-course-name" placeholder="Course name" onkeydown="if(event.key==='Enter')event.preventDefault()" />
       </div>
+      <div class="modal-field" style="grid-column:1/-1">
+        <label>Physical address</label>
+        <input type="text" id="add-physical-address" placeholder="Street address of the course" onkeydown="if(event.key==='Enter')event.preventDefault()" />
+      </div>
       <div class="modal-field">
         <label>City *</label>
         <input type="text" id="add-city" placeholder="City" onkeydown="if(event.key==='Enter')event.preventDefault()" />
@@ -325,6 +336,10 @@
           <option>VT</option><option>VA</option><option>WA</option><option>WV</option>
           <option>WI</option><option>WY</option>
         </select>
+      </div>
+      <div class="modal-field" style="grid-column:1/-1">
+        <label>Mailing address (if different)</label>
+        <input type="text" id="add-address" placeholder="Only if print packets/checks go somewhere else" onkeydown="if(event.key==='Enter')event.preventDefault()" />
       </div>
       <div style="grid-column:1/-1;font-size:12px;font-weight:700;color:#6B7280;text-transform:uppercase;letter-spacing:.05em;margin-bottom:-4px;">Contact 1</div>
       <div class="modal-field">
@@ -370,15 +385,13 @@
         <label>Contact phone</label>
         <input type="tel" id="add-phone2" placeholder="Phone" onkeydown="if(event.key==='Enter')event.preventDefault()" />
       </div>
-      <div class="modal-field" style="grid-column:1/-1">
-        <label>Mailing address (for print packets)</label>
-        <input type="text" id="add-address" placeholder="Mailing address" onkeydown="if(event.key==='Enter')event.preventDefault()" />
-      </div>
       <div class="modal-field">
         <label>Status</label>
         <select id="add-status">
           <option value="">— None —</option>
           <option value="pending">Pending</option>
+          <option value="needs_review">Needs Review</option>
+          <option value="registered">Registered</option>
           <option value="active">Active</option>
           <option value="inactive">Inactive</option>
         </select>
@@ -569,6 +582,7 @@
 
     <div class="modal-actions">
       <button type="button" class="modal-cancel" onclick="closeQRSheetModal()">Cancel</button>
+      <button type="button" class="modal-submit" onclick="printQRStickers()" style="background:#fff;color:#1A4A2E;border:1.5px solid #1A4A2E;">🏷️ Print QR stickers</button>
       <button type="button" class="modal-submit" onclick="printQRSheet()">🖨 Open print sheet</button>
     </div>
   </div>
@@ -586,6 +600,8 @@
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       <select class="status-select" id="drawer-status">
         <option value="pending">Pending</option>
+        <option value="needs_review">Needs Review</option>
+        <option value="registered">Registered</option>
         <option value="active">Active</option>
         <option value="inactive">Inactive</option>
       </select>
@@ -684,6 +700,10 @@
         <label>Course name</label>
         <input type="text" id="edit-course-name" onkeydown="if(event.key==='Enter')event.preventDefault()" />
       </div>
+      <div class="modal-field">
+        <label>Physical address</label>
+        <input type="text" id="edit-physical-address" onkeydown="if(event.key==='Enter')event.preventDefault()" />
+      </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
         <div class="modal-field">
           <label>City</label>
@@ -693,6 +713,10 @@
           <label>State</label>
           <input type="text" id="edit-state" maxlength="2" onkeydown="if(event.key==='Enter')event.preventDefault()" />
         </div>
+      </div>
+      <div class="modal-field">
+        <label>Mailing address (if different)</label>
+        <input type="text" id="edit-mailing-address" onkeydown="if(event.key==='Enter')event.preventDefault()" />
       </div>
       <div style="font-size:12px;font-weight:700;color:#6B7280;text-transform:uppercase;letter-spacing:.05em;">Contact 1</div>
       <div class="modal-field">
@@ -752,7 +776,6 @@
 <script>
 const SUPABASE_URL     = 'https://zzhilgpznznwxvzgpzwt.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp6aGlsZ3B6bnpud3h2emdwend0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI4NDI5MzEsImV4cCI6MjA5ODQxODkzMX0.2QfdhOb7QI-0fEvVpgYcIF2AhpO0usL2fhfZQFuCnxM';
-const ADMIN_PASSWORD   = 'TeeTime2026';
 // Per-signup payout to partners (dollars)
 const PAYOUT_PER_SIGNUP = 1.00;
 
@@ -762,29 +785,53 @@ let currentDrawerPartner = null;
 let sortKey = 'created_at';
 let sortDir = -1;
 let period  = 'all';
+let quickFilter = null; // 'all' | 'prospect' | 'targeted' | 'contacted' | 'converted' | 'declined' | null
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
-function checkAdminPwd() {
+// The admin password is checked server-side by the admin-api Edge Function,
+// which returns a signed, time-limited token — the password itself never
+// touches sessionStorage or gets sent on any request after login. This same
+// token/session is shared with /dashboard (same origin, same sessionStorage key).
+async function adminApi(action, params) {
+  const token = sessionStorage.getItem('tw_admin_token');
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/admin-api`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
+    body: JSON.stringify({ action, token, ...params }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) {
+    sessionStorage.removeItem('tw_admin_token');
+    document.getElementById('main').style.display = 'none';
+    document.getElementById('auth-gate').style.display = 'flex';
+    throw new Error(data.error || 'unauthorized');
+  }
+  if (!r.ok) throw new Error(data.error || `request failed (${r.status})`);
+  return data;
+}
+
+async function checkAdminPwd() {
   const val = document.getElementById('admin-pwd').value;
-  if (val === ADMIN_PASSWORD) {
-    sessionStorage.setItem('tw_admin', '1');
+  try {
+    const { token } = await adminApi('login', { password: val });
+    sessionStorage.setItem('tw_admin_token', token);
     document.getElementById('auth-gate').style.display = 'none';
     document.getElementById('main').style.display = 'block';
     loadData();
-  } else {
+  } catch {
     document.getElementById('auth-error').style.display = 'block';
   }
 }
 document.getElementById('admin-pwd').addEventListener('keydown', e => { if (e.key === 'Enter') checkAdminPwd(); });
 
 function signOut() {
-  sessionStorage.removeItem('tw_admin');
+  sessionStorage.removeItem('tw_admin_token');
   document.getElementById('main').style.display = 'none';
   document.getElementById('auth-gate').style.display = 'flex';
   document.getElementById('admin-pwd').value = '';
 }
 
-if (sessionStorage.getItem('tw_admin')) {
+if (sessionStorage.getItem('tw_admin_token')) {
   document.getElementById('auth-gate').style.display = 'none';
   document.getElementById('main').style.display = 'block';
   loadData();
@@ -792,26 +839,14 @@ if (sessionStorage.getItem('tw_admin')) {
 
 // Force fresh data when browser restores page from bfcache
 window.addEventListener('pageshow', function(e) {
-  if (e.persisted && sessionStorage.getItem('tw_admin')) loadData();
+  if (e.persisted && sessionStorage.getItem('tw_admin_token')) loadData();
 });
 
 // ── Data loading ──────────────────────────────────────────────────────────────
-async function sbFetch(path) {
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-    cache: 'no-store',
-    headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}` }
-  });
-  if (!r.ok) throw new Error(await r.text());
-  return r.json();
-}
-
 async function loadData() {
   document.getElementById('table-body').innerHTML = '<tr><td colspan="7" class="loading">Loading…</td></tr>';
   try {
-    const [partners, profiles] = await Promise.all([
-      sbFetch('partners?select=*&order=created_at.desc'),
-      sbFetch('profiles?select=id,display_name,email,referred_by,created_at&referred_by=not.is.null'),
-    ]);
+    const { partners, profiles } = await adminApi('list');
     allPartners = partners;
     allProfiles = profiles;
     populateStateFilter();
@@ -843,14 +878,47 @@ function profilesForCode(code) {
   });
 }
 
+// Shared with filterByStatCard so the stat counts and the click-filter
+// never disagree about what each card actually means.
+const CONTACTED_STAGES = ['Contacted via Email', 'Contacted via Phone'];
+const DECLINED_STAGES  = ['Declined', 'No Response', 'Follow Up Email 1', 'Follow Up Email 2'];
+
 function updateStats() {
   const byStage = s => allPartners.filter(p => p.outreach_stage === s).length;
+  const byStages = arr => allPartners.filter(p => arr.includes(p.outreach_stage)).length;
   document.getElementById('stat-partners').textContent  = allPartners.length;
   document.getElementById('stat-prospect').textContent  = byStage('Prospect');
   document.getElementById('stat-targeted').textContent  = byStage('Targeted');
-  document.getElementById('stat-contacted').textContent = byStage('Contacted');
+  document.getElementById('stat-contacted').textContent = byStages(CONTACTED_STAGES);
   document.getElementById('stat-active').textContent    = allPartners.filter(p => p.status === 'active').length;
-  document.getElementById('stat-declined').textContent  = byStage('Declined') + byStage('No Response') + byStage('Follow Up Email 1') + byStage('Follow Up Email 2');
+  document.getElementById('stat-declined').textContent  = byStages(DECLINED_STAGES);
+}
+
+// Clicking a stat card filters the table to just that bucket; clicking the
+// same card again (or "Total in Pipeline") clears it. Overrides the status/
+// outreach-stage dropdowns while active, since combining them would be
+// ambiguous — e.g. "Declined" spans four different outreach_stage values
+// those single-select dropdowns can't represent at once.
+function filterByStatCard(key) {
+  quickFilter = (quickFilter === key || key === 'all') ? null : key;
+  document.getElementById('status-filter').value = '';
+  document.getElementById('outreach-stage-filter').value = '';
+  document.querySelectorAll('.stat-card').forEach(c => c.classList.remove('active'));
+  if (quickFilter) {
+    const card = document.getElementById(`card-${quickFilter}`);
+    if (card) card.classList.add('active');
+  } else {
+    document.getElementById('card-all').classList.add('active');
+  }
+  renderTable();
+}
+
+// Manually changing the status/outreach-stage dropdowns while a stat-card
+// filter is active would otherwise silently combine into a contradictory,
+// always-empty filter — drop the card selection instead.
+function clearQuickFilter() {
+  quickFilter = null;
+  document.querySelectorAll('.stat-card').forEach(c => c.classList.remove('active'));
 }
 
 function populateStateFilter() {
@@ -902,6 +970,12 @@ function renderTable() {
   if (contactF === 'email')   rows = rows.filter(r => r.email);
   if (contactF === 'address') rows = rows.filter(r => r.mailing_address);
   if (contactF === 'both')    rows = rows.filter(r => r.email && r.mailing_address);
+
+  if (quickFilter === 'prospect')       rows = rows.filter(r => r.outreach_stage === 'Prospect');
+  else if (quickFilter === 'targeted')  rows = rows.filter(r => r.outreach_stage === 'Targeted');
+  else if (quickFilter === 'contacted') rows = rows.filter(r => CONTACTED_STAGES.includes(r.outreach_stage));
+  else if (quickFilter === 'converted') rows = rows.filter(r => r.status === 'active');
+  else if (quickFilter === 'declined')  rows = rows.filter(r => DECLINED_STAGES.includes(r.outreach_stage));
 
   rows.sort((a, b) => {
     let av = a[sortKey] ?? '', bv = b[sortKey] ?? '';
@@ -981,6 +1055,7 @@ function openDrawer(id) {
   document.getElementById('drawer-course-info').innerHTML = rows([
     ['Course type',    p.course_type],
     ['Monthly rounds', p.monthly_rounds],
+    ['Physical address', p.physical_address],
     ['Mailing address',p.mailing_address],
     ['Ref code',       `<span class="ref-code">${esc(p.referral_code||'—')}</span>`],
     ['Partner URL',    p.referral_code ? `<a href="/partner?ref=${esc(p.referral_code)}" target="_blank">teewager.io/partner?ref=${esc(p.referral_code)}</a>` : '—'],
@@ -1028,6 +1103,8 @@ function openDrawer(id) {
   document.getElementById('edit-course-name').value  = p.course_name || '';
   document.getElementById('edit-city').value         = p.city || '';
   document.getElementById('edit-state').value        = p.state || '';
+  document.getElementById('edit-physical-address').value = p.physical_address || '';
+  document.getElementById('edit-mailing-address').value  = p.mailing_address  || '';
   document.getElementById('edit-contact-type').value  = p.title || '';
   document.getElementById('edit-contact-name').value  = [p.first_name, p.last_name].filter(Boolean).join(' ');
   document.getElementById('edit-contact-email').value = p.email || '';
@@ -1062,48 +1139,82 @@ function toggleDrawerQR() {
 function downloadDrawerQR() {
   const refCode = currentDrawerPartner.referral_code;
   const qrUrl   = `https://www.teewager.io/app?ref=${refCode}`;
-  const a = document.createElement('a');
-  a.href = `https://api.qrserver.com/v1/create-qr-code/?size=600x600&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
-  a.download = `teewager-qr-${refCode}.png`;
-  a.target = '_blank';
-  a.click();
+  downloadLabeledQR(refCode, qrUrl, currentDrawerPartner.course_name);
+}
+
+// A bare QR PNG is easy to mis-apply to the wrong course once it's off
+// screen (printed, emailed, sitting in a Downloads folder) — the batch
+// Print QR Sheet / Stickers flows already print the course name under each
+// QR for exactly this reason, so single downloads get the same label baked
+// into the image instead of just linking straight to the raw QR. Kept to
+// just the course name in small print (no city/state/ref code) since this
+// PNG drops straight into the placard's 1.54"x1.54" QR insert — anything
+// bigger eats into marketing material real estate.
+function downloadLabeledQR(refCode, qrUrl, courseName) {
+  const size = 600;
+  const padding = 24;
+  // At the placard's actual print width (~1.54"), this canvas's pixels work
+  // out to roughly 390 DPI, so the label font needs to be sized well above
+  // what looks right on screen — 48px here prints at only ~8pt.
+  const fontSize = 48;
+  // Matches the placard's finalized 1.5"W x 1.75"H QR insert exactly
+  // (648px wide square + this strip == that ratio) — fills the label
+  // edge-to-edge with no wasted margin.
+  const labelHeight = 108;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = size + padding * 2;
+    canvas.height = size + padding * 2 + labelHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, padding, padding, size, size);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#1A4A2E';
+    ctx.font = `700 ${fontSize}px -apple-system, Helvetica, Arial, sans-serif`;
+    ctx.fillText(courseName || '', canvas.width / 2, padding + size + labelHeight / 2 + fontSize * 0.36);
+
+    const a = document.createElement('a');
+    try {
+      a.href = canvas.toDataURL('image/png');
+    } catch (e) {
+      // Canvas got tainted (e.g. the QR API blocked CORS) — fall back to
+      // the bare QR rather than leaving the download silently do nothing.
+      a.href = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+      a.target = '_blank';
+    }
+    a.download = `teewager-qr-${refCode}.png`;
+    a.click();
+  };
+  img.onerror = () => alert('Could not generate the QR image. Please try again.');
+  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
 }
 
 async function clearRegistered() {
   if (!currentDrawerPartner) return;
   if (!confirm('Remove self-registered status for this partner?')) return;
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/partners?id=eq.${currentDrawerPartner.id}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}`, 'Prefer': 'return=minimal' },
-    body: JSON.stringify({ portal_password: null }),
-  });
-  if (r.ok) {
+  try {
+    await adminApi('clear-password', { id: currentDrawerPartner.id });
     currentDrawerPartner.portal_password = null;
     allPartners = allPartners.map(p => p.id === currentDrawerPartner.id ? { ...p, portal_password: null } : p);
     document.getElementById('drawer-reg-status').innerHTML = '<span style="color:#888;">Admin added</span> — partner has not self-registered &nbsp;<button type="button" onclick="markAsRegistered()" style="padding:4px 12px;background:#1A4A2E;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;">Mark as registered</button>';
     renderTable();
-  } else { alert('Failed: ' + await r.text()); }
+  } catch(e) { alert('Failed: ' + e.message); }
 }
 
 async function markAsRegistered() {
   if (!currentDrawerPartner) return;
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/partners?id=eq.${currentDrawerPartner.id}`, {
-    method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      'apikey': SUPABASE_ANON_KEY,
-      'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-      'Prefer': 'return=minimal',
-    },
-    body: JSON.stringify({ portal_password: null, status: 'registered' }),
-  });
-  if (r.ok) {
+  try {
+    await adminApi('mark-registered', { id: currentDrawerPartner.id });
     currentDrawerPartner.portal_password = 'admin-marked';
     allPartners = allPartners.map(p => p.id === currentDrawerPartner.id ? { ...p, portal_password: 'admin-marked' } : p);
     document.getElementById('drawer-reg-status').innerHTML = '<span style="color:#166534;font-weight:700;">✓ Marked as registered</span> — manually confirmed by admin';
     renderTable();
-  } else {
-    alert('Failed: ' + await r.text());
+  } catch(e) {
+    alert('Failed: ' + e.message);
   }
 }
 
@@ -1120,6 +1231,10 @@ async function saveEdit() {
     course_name:          document.getElementById('edit-course-name').value.trim() || null,
     city:                 document.getElementById('edit-city').value.trim() || null,
     state:                document.getElementById('edit-state').value.trim().toUpperCase() || null,
+    physical_address:     document.getElementById('edit-physical-address').value.trim() || null,
+    // Defaults to the physical address when left blank, same as Add Partner.
+    mailing_address:      document.getElementById('edit-mailing-address').value.trim()
+                             || document.getElementById('edit-physical-address').value.trim() || null,
     title:                document.getElementById('edit-contact-type').value || null,
     first_name:           nameParts[0] || null,
     last_name:            nameParts.slice(1).join(' ') || null,
@@ -1133,17 +1248,7 @@ async function saveEdit() {
   };
 
   try {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/partners?id=eq.${currentDrawerPartner.id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        'apikey': SUPABASE_ANON_KEY,
-        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-        'Prefer': 'return=minimal',
-      },
-      body: JSON.stringify(fields),
-    });
-    if (!r.ok) throw new Error(await r.text());
+    await adminApi('update', { id: currentDrawerPartner.id, fields });
     Object.assign(currentDrawerPartner, fields);
     allPartners = allPartners.map(p => p.id === currentDrawerPartner.id ? { ...p, ...fields } : p);
     renderTable();
@@ -1166,43 +1271,28 @@ async function deletePartner() {
   if (!currentDrawerPartner) return;
   if (!confirm(`Delete "${currentDrawerPartner.course_name}"? This cannot be undone.`)) return;
 
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/partners?id=eq.${currentDrawerPartner.id}`, {
-    method: 'DELETE',
-    headers: {
-      'apikey': SUPABASE_ANON_KEY,
-      'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-    },
-  });
-  if (r.ok) {
+  try {
+    await adminApi('delete', { id: currentDrawerPartner.id });
     allPartners = allPartners.filter(p => p.id !== currentDrawerPartner.id);
     renderTable();
     updateStats();
     closeDrawer();
-  } else {
-    alert('Delete failed: ' + await r.text());
+  } catch(e) {
+    alert('Delete failed: ' + e.message);
   }
 }
 
 async function saveStatus() {
   if (!currentDrawerPartner) return;
   const status = document.getElementById('drawer-status').value;
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/partners?id=eq.${currentDrawerPartner.id}`, {
-    method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      'apikey': SUPABASE_ANON_KEY,
-      'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-      'Prefer': 'return=minimal',
-    },
-    body: JSON.stringify({ status }),
-  });
-  if (r.ok) {
+  try {
+    await adminApi('update', { id: currentDrawerPartner.id, fields: { status } });
     currentDrawerPartner.status = status;
     allPartners = allPartners.map(p => p.id === currentDrawerPartner.id ? { ...p, status } : p);
     renderTable();
     updateStats();
     alert('Status updated.');
-  } else {
+  } catch(e) {
     alert('Failed to update status.');
   }
 }
@@ -1210,20 +1300,16 @@ async function saveStatus() {
 async function convertToPartner() {
   if (!currentDrawerPartner) return;
   if (!confirm(`Convert "${currentDrawerPartner.course_name}" to an Active Partner? This will set status to Active and clear the outreach stage.`)) return;
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/partners?id=eq.${currentDrawerPartner.id}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}`, 'Prefer': 'return=minimal' },
-    body: JSON.stringify({ status: 'active', outreach_stage: null, outreach_last_date: null }),
-  });
-  if (r.ok) {
+  try {
+    await adminApi('update', { id: currentDrawerPartner.id, fields: { status: 'active', outreach_stage: null, outreach_last_date: null } });
     allPartners = allPartners.map(p => p.id === currentDrawerPartner.id
       ? { ...p, status: 'active', outreach_stage: null, outreach_last_date: null } : p);
     closeDrawer();
     renderTable();
     updateStats();
     if (confirm('Partner activated! Go to Partner Dashboard now?')) window.location.href = '/dashboard';
-  } else {
-    alert('Failed: ' + await r.text());
+  } catch(e) {
+    alert('Failed: ' + e.message);
   }
 }
 
@@ -1251,7 +1337,7 @@ function exportCSV() {
       salutation(p),
       p.title, p.first_name, p.last_name, p.email, p.phone,
       p.contact2_type, p.contact2_first_name, p.contact2_last_name, p.contact2_email, p.contact2_phone,
-      p.mailing_address,
+      p.physical_address, p.mailing_address,
       p.status, p.outreach_stage, count, (count * PAYOUT_PER_SIGNUP).toFixed(2),
       p.payout_method, p.bank_name, p.account_holder_name,
       p.routing_number, p.account_number, p.account_type,
@@ -1259,7 +1345,7 @@ function exportCSV() {
       formatDate(p.created_at),
     ].map(v => `"${(v||'').toString().replace(/"/g,'""')}"`).join(',');
   });
-  const header = 'Course,City,State,Ref Code,Salutation,Contact 1 Type,Contact 1 First,Contact 1 Last,Contact 1 Email,Contact 1 Phone,Contact 2 Type,Contact 2 First,Contact 2 Last,Contact 2 Email,Contact 2 Phone,Mailing Address,Status,Outreach Stage,Signups,Payout,Payout Method,Bank,Account Holder,Routing,Account #,Account Type,Check Payable To,Check Address,Registered';
+  const header = 'Course,City,State,Ref Code,Salutation,Contact 1 Type,Contact 1 First,Contact 1 Last,Contact 1 Email,Contact 1 Phone,Contact 2 Type,Contact 2 First,Contact 2 Last,Contact 2 Email,Contact 2 Phone,Physical Address,Mailing Address,Status,Outreach Stage,Signups,Payout,Payout Method,Bank,Account Holder,Routing,Account #,Account Type,Check Payable To,Check Address,Registered';
   const csv = [header, ...rows].join('\n');
   const a = document.createElement('a');
   a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
@@ -1281,6 +1367,7 @@ function openAddModal() {
   document.getElementById('add-email2').value = '';
   document.getElementById('add-phone2').value = '';
   document.getElementById('add-outreach-notes').value = '';
+  document.getElementById('add-physical-address').value = '';
   document.getElementById('add-address').value = '';
   document.getElementById('add-status').value = '';
   document.getElementById('add-outreach-stage').value = 'Prospect';
@@ -1333,8 +1420,9 @@ async function submitAddPartner() {
   const [firstName, ...rest] = contact.split(' ');
   const lastName = rest.join(' ');
 
-  const phone   = document.getElementById('add-phone').value.trim();
-  const address = document.getElementById('add-address').value.trim();
+  const phone           = document.getElementById('add-phone').value.trim();
+  const physicalAddress = document.getElementById('add-physical-address').value.trim();
+  const address         = document.getElementById('add-address').value.trim();
   const status        = document.getElementById('add-status').value || null;
   const outreachStage = document.getElementById('add-outreach-stage').value || null;
 
@@ -1357,30 +1445,25 @@ async function submitAddPartner() {
     contact2_last_name:   c2rest.join(' ') || null,
     contact2_email:       document.getElementById('add-email2').value.trim() || null,
     contact2_phone:       document.getElementById('add-phone2').value.trim() || null,
-    mailing_address: address   || null,
+    physical_address: physicalAddress || null,
+    // Defaults to the physical address when left blank, so the mailing
+    // address keeps working everywhere it's already used (print packets,
+    // badges, CSV export) even when the admin didn't type a separate one.
+    mailing_address: address || physicalAddress || null,
     outreach_stage:  outreachStage,
     outreach_last_date: null,
     outreach_notes:  document.getElementById('add-outreach-notes').value.trim() || null,
   };
 
   try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/partners`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'apikey': SUPABASE_ANON_KEY,
-        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-        'Prefer': 'return=minimal',
-      },
-      body: JSON.stringify(payload),
-    });
-
-    if (!res.ok) throw new Error(await res.text());
+    await adminApi('create', { fields: payload });
 
     const qrUrl = `https://www.teewager.io/app?ref=${refCode}`;
     document.getElementById('add-qr-url').textContent = qrUrl;
     document.getElementById('add-ref-code-display').textContent = refCode;
-    document.getElementById('add-result').style.display = 'block';
+    const addResult = document.getElementById('add-result');
+    addResult.dataset.courseName = name;
+    addResult.style.display = 'block';
     btn.style.display = 'none';
     document.getElementById('add-qr-canvas').src =
       `https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
@@ -1404,11 +1487,8 @@ function copyQR(btn) {
 function downloadQR() {
   const refCode = document.getElementById('add-ref-code-display').textContent;
   const url = document.getElementById('add-qr-url').textContent;
-  const a = document.createElement('a');
-  a.href = `https://api.qrserver.com/v1/create-qr-code/?size=600x600&color=1A4A2E&data=${encodeURIComponent(url)}`;
-  a.download = `teewager-qr-${refCode}.png`;
-  a.target = '_blank';
-  a.click();
+  const addResult = document.getElementById('add-result');
+  downloadLabeledQR(refCode, url, addResult.dataset.courseName);
 }
 
 // ── Bulk Import ───────────────────────────────────────────────────────────────
@@ -1488,31 +1568,22 @@ async function submitBulk() {
   for (const r of bulkParsed) {
     prog.textContent = `Importing ${done + failed + 1} of ${bulkParsed.length}…`;
     try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/partners`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': SUPABASE_ANON_KEY,
-          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-          'Prefer': 'return=minimal',
-        },
-        body: JSON.stringify({
-          course_name:     r.course_name,
-          city:            r.city,
-          state:           r.state,
-          referral_code:   r.refCode,
-          status:          'pending',
-          first_name:      r.contact_name ? r.contact_name.split(' ')[0] : null,
-          last_name:       r.contact_name ? r.contact_name.split(' ').slice(1).join(' ') || null : null,
-          email:           r.email  || null,
-          phone:           r.phone  || null,
-          mailing_address: r.address || null,
-          outreach_stage:  'Prospect',
-          outreach_last_date: null,
-        }),
-      });
-      if (res.ok) done++; else { console.error('Bulk import row failed', r.course_name, await res.text()); failed++; }
-    } catch(e) { console.error('Bulk import row error', r.course_name, e); failed++; }
+      await adminApi('create', { fields: {
+        course_name:     r.course_name,
+        city:            r.city,
+        state:           r.state,
+        referral_code:   r.refCode,
+        status:          'pending',
+        first_name:      r.contact_name ? r.contact_name.split(' ')[0] : null,
+        last_name:       r.contact_name ? r.contact_name.split(' ').slice(1).join(' ') || null : null,
+        email:           r.email  || null,
+        phone:           r.phone  || null,
+        mailing_address: r.address || null,
+        outreach_stage:  'Prospect',
+        outreach_last_date: null,
+      }});
+      done++;
+    } catch(e) { console.error('Bulk import row failed', r.course_name, e); failed++; }
   }
 
   prog.textContent = `Done — ${done} imported${failed ? ', ' + failed + ' failed' : ''}.`;
@@ -1564,8 +1635,6 @@ function printQRSheet() {
       <div style="break-inside:avoid;display:flex;flex-direction:column;align-items:center;border:1px solid #ccc;border-radius:8px;padding:16px;width:200px;text-align:center;">
         <img src="${imgSrc}" width="160" height="160" style="border-radius:4px;" />
         <div style="font-size:12px;font-weight:700;color:#1A4A2E;margin-top:8px;line-height:1.3;">${esc(p.course_name)}</div>
-        <div style="font-size:11px;color:#666;margin-top:2px;">${esc(p.city||'')}${p.city&&p.state?', ':''}${esc(p.state||'')}</div>
-        <div style="font-size:10px;color:#999;font-family:monospace;margin-top:4px;">${esc(p.referral_code||'')}</div>
       </div>`;
   }).join('');
 
@@ -1587,6 +1656,46 @@ function printQRSheet() {
   win.document.close();
 }
 
+// Sized for the 6×9 counter placard's QR box (~2.5–2.75in square) — bulk
+// print the placard without a baked-in QR, then cut and apply one of these
+// per course instead of running a custom print job per partner. The course
+// name/code sits BELOW the dashed cut line so it's trimmed away with the
+// scrap, not stuck to the course wall.
+function printQRStickers() {
+  const selected = [...document.querySelectorAll('.qrsheet-check:checked')].map(c => c.value);
+  const partners = allPartners.filter(p => selected.includes(p.id));
+  if (!partners.length) { alert('Select at least one partner.'); return; }
+
+  const cards = partners.map(p => {
+    const qrUrl = `https://www.teewager.io/app?ref=${p.referral_code}`;
+    const imgSrc = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+    return `
+      <div style="break-inside:avoid;display:flex;flex-direction:column;align-items:center;">
+        <div style="width:2.5in;height:2.5in;border:1.5px dashed #999;border-radius:12px;display:flex;align-items:center;justify-content:center;background:#fff;">
+          <img src="${imgSrc}" style="width:2.2in;height:2.2in;" />
+        </div>
+        <div style="font-size:11px;font-weight:700;color:#1A4A2E;margin-top:6px;">${esc(p.course_name)}</div>
+      </div>`;
+  }).join('');
+
+  const win = window.open('', '_blank');
+  win.document.write(`<!DOCTYPE html>
+<html><head><title>TeeWager QR Stickers</title>
+<style>
+  body { font-family: -apple-system, sans-serif; padding: 24px; }
+  h2 { color: #1A4A2E; margin-bottom: 6px; }
+  p { color: #888; font-size: 13px; margin-bottom: 20px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 0.4in; }
+  @media print { button { display: none; } }
+</style></head><body>
+<h2>⛳ TeeWager — QR Stickers</h2>
+<p>Generated ${new Date().toLocaleDateString()} · ${partners.length} course${partners.length!==1?'s':''} · Each sticker is 2.5"×2.5" to fit the counter placard's QR box — cut along the dashed line, verify the course name on the scrap before sticking.</p>
+<button onclick="window.print()" style="margin-bottom:20px;padding:10px 24px;background:#1A4A2E;color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;">🖨 Print</button>
+<div class="grid">${cards}</div>
+</body></html>`);
+  win.document.close();
+}
+
 // ── Outreach ──────────────────────────────────────────────────────────────────
 function getOutreachStage(id) {
   const p = allPartners.find(x => x.id === id);
@@ -1595,26 +1704,9 @@ function getOutreachStage(id) {
 
 async function setOutreachStage(id, stage) {
   const now = stage ? new Date().toISOString() : null;
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/partners?id=eq.${id}`, {
-    method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      'apikey': SUPABASE_ANON_KEY,
-      'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-      'Prefer': 'return=representation',
-    },
-    body: JSON.stringify({ outreach_stage: stage, outreach_last_date: now }),
-  });
-  const text = await r.text();
-  console.log('setOutreachStage response', r.status, text);
-  if (!r.ok) throw new Error(text);
-  let updated;
-  try { updated = JSON.parse(text); } catch(e) { updated = []; }
-  if (!Array.isArray(updated) || updated.length === 0) {
-    throw new Error(`No rows updated (id=${id}). Check Supabase RLS policies allow UPDATE on partners.`);
-  }
+  await adminApi('update', { id, fields: { outreach_stage: stage, outreach_last_date: now } });
   const idx = allPartners.findIndex(x => x.id === id);
-  if (idx >= 0) allPartners[idx] = { ...allPartners[idx], ...updated[0] };
+  if (idx >= 0) allPartners[idx] = { ...allPartners[idx], outreach_stage: stage, outreach_last_date: now };
 }
 
 async function saveOutreachNotes() {
@@ -1622,12 +1714,7 @@ async function saveOutreachNotes() {
   const notes = document.getElementById('drawer-outreach-notes').value.trim() || null;
   const msg   = document.getElementById('drawer-outreach-notes-msg');
   try {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/partners?id=eq.${currentDrawerPartner.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}`, 'Prefer': 'return=minimal' },
-      body: JSON.stringify({ outreach_notes: notes }),
-    });
-    if (!r.ok) throw new Error(await r.text());
+    await adminApi('update', { id: currentDrawerPartner.id, fields: { outreach_notes: notes } });
     currentDrawerPartner.outreach_notes = notes;
     allPartners = allPartners.map(p => p.id === currentDrawerPartner.id ? { ...p, outreach_notes: notes } : p);
     msg.style.display = 'inline';
@@ -1702,6 +1789,31 @@ function getSelectedPartners() {
   return Array.from(document.querySelectorAll('.row-chk:checked'))
     .map(cb => allPartners.find(p => p.id === cb.value))
     .filter(Boolean);
+}
+
+async function bulkDelete() {
+  const selected = getSelectedPartners();
+  if (!selected.length) return;
+  const names = selected.map(p => p.course_name).join(', ');
+  if (!confirm(`Delete ${selected.length} partner${selected.length > 1 ? 's' : ''} (${names})? This cannot be undone.`)) return;
+
+  const failedIds = [];
+  for (const p of selected) {
+    try {
+      await adminApi('delete', { id: p.id });
+    } catch (e) {
+      failedIds.push(p.id);
+    }
+  }
+  const deletedIds = selected.map(p => p.id).filter(id => !failedIds.includes(id));
+  allPartners = allPartners.filter(p => !deletedIds.includes(p.id));
+  clearBulkSelection();
+  renderTable();
+  updateStats();
+  if (failedIds.length) {
+    const failedNames = selected.filter(p => failedIds.includes(p.id)).map(p => p.course_name);
+    alert(`Failed to delete: ${failedNames.join(', ')}`);
+  }
 }
 
 function bulkEmail() {
@@ -1821,12 +1933,7 @@ async function logContact() {
   const ts = dateVal ? new Date(dateVal).toISOString() : new Date().toISOString();
   const msg = document.getElementById('drawer-log-msg');
   try {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/partners?id=eq.${currentDrawerPartner.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}`, 'Prefer': 'return=minimal' },
-      body: JSON.stringify({ outreach_stage: stage, outreach_last_date: ts }),
-    });
-    if (!r.ok) throw new Error(await r.text());
+    await adminApi('update', { id: currentDrawerPartner.id, fields: { outreach_stage: stage, outreach_last_date: ts } });
     currentDrawerPartner.outreach_stage = stage;
     currentDrawerPartner.outreach_last_date = ts;
     allPartners = allPartners.map(p => p.id === currentDrawerPartner.id ? { ...p, outreach_stage: stage, outreach_last_date: ts } : p);

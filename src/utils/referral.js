@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { supabase } from './supabase';
 
 const KEY = 'teewager_ref';
 
@@ -22,4 +23,21 @@ export function getReferral() {
 export function clearReferral() {
   if (Platform.OS !== 'web') return;
   try { localStorage.removeItem(KEY); } catch {}
+}
+
+// QRWelcomeScreen calls this (web only, unauthenticated) right before
+// sending someone to download the native app — bridges the referral code to
+// whatever email they sign up with later, since browser localStorage can't
+// reach a freshly-installed app (see resolve-referral, the other half of
+// this). Never throws — a failed capture shouldn't block the download CTA,
+// which matters more than attribution for any one scan.
+export async function captureQrLead(email, referralCode) {
+  try {
+    const { error } = await supabase.functions.invoke('capture-qr-lead', {
+      body: { email, referral_code: referralCode },
+    });
+    return !error;
+  } catch {
+    return false;
+  }
 }

@@ -269,19 +269,19 @@
 
   <form id="partner-form">
 
-    <!-- Hidden referral code field — auto-populated from ?ref= URL param -->
-    <input type="hidden" id="referral-code" name="referral_code" value="" />
-
     <!-- 0. PARTNER CODE -->
     <div class="form-section">
-      <div class="form-section-title">Partner access code</div>
-      <div class="form-section-sub">Enter the code included in your TeeWager mailer to get started.</div>
+      <div class="form-section-title">Your partner code</div>
+      <div class="form-section-sub">If you received a QR code, mailer, or signup link from TeeWager, enter the code here so we can connect your account. Don't have one? No problem — just check the box below and we'll link everything on our end.</div>
       <div class="field-grid">
         <div class="field">
-          <label for="partner-code">Access code <span>*</span></label>
-          <input type="text" id="partner-code" name="partner_code" required placeholder="TeeWagerRevenue" autocomplete="off" />
-          <div id="partner-code-error" style="display:none;color:var(--red);font-size:13px;margin-top:4px;">Invalid access code. Check your mailer and try again.</div>
+          <label for="partner-code">Partner code</label>
+          <input type="text" id="partner-code" name="referral_code" autocomplete="off" />
         </div>
+        <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;">
+          <input type="checkbox" id="no-code-checkbox" style="width:18px;height:18px;margin-top:2px;flex-shrink:0;accent-color:var(--green);border:none;background:none;padding:0;" />
+          <span style="font-size:13px;color:var(--slate-mid);">I don't have a code</span>
+        </label>
       </div>
     </div>
 
@@ -292,12 +292,16 @@
       <div class="field-grid">
         <div class="field">
           <label for="course-name">Course name <span>*</span></label>
-          <input type="text" id="course-name" name="course_name" required placeholder="Pines Golf Club" />
+          <input type="text" id="course-name" name="course_name" required />
+        </div>
+        <div class="field">
+          <label for="physical-address">Physical address <span>*</span></label>
+          <input type="text" id="physical-address" name="physical_address" required />
         </div>
         <div class="field-grid field-grid-2">
           <div class="field">
             <label for="city">City <span>*</span></label>
-            <input type="text" id="city" name="city" required placeholder="Springfield" />
+            <input type="text" id="city" name="city" required />
           </div>
           <div class="field">
             <label for="state">State <span>*</span></label>
@@ -320,8 +324,8 @@
           </div>
         </div>
         <div class="field">
-          <label for="address">Mailing address for promotional materials <span>*</span></label>
-          <input type="text" id="address" name="mailing_address" required placeholder="123 Fairway Dr, Springfield, IL 62701" />
+          <label for="address">Mailing address (if different)</label>
+          <input type="text" id="address" name="mailing_address" />
         </div>
         <div class="field-grid field-grid-2">
           <div class="field">
@@ -337,7 +341,7 @@
           </div>
           <div class="field">
             <label for="monthly-rounds">Estimated monthly rounds</label>
-            <input type="number" id="monthly-rounds" name="monthly_rounds" placeholder="500" min="0" />
+            <input type="number" id="monthly-rounds" name="monthly_rounds" min="0" />
           </div>
         </div>
       </div>
@@ -351,25 +355,25 @@
         <div class="field-grid field-grid-2">
           <div class="field">
             <label for="first-name">First name <span>*</span></label>
-            <input type="text" id="first-name" name="first_name" required placeholder="John" />
+            <input type="text" id="first-name" name="first_name" required />
           </div>
           <div class="field">
             <label for="last-name">Last name <span>*</span></label>
-            <input type="text" id="last-name" name="last_name" required placeholder="Smith" />
+            <input type="text" id="last-name" name="last_name" required />
           </div>
         </div>
         <div class="field">
           <label for="title">Title / role</label>
-          <input type="text" id="title" name="title" placeholder="General Manager" />
+          <input type="text" id="title" name="title" />
         </div>
         <div class="field-grid field-grid-2">
           <div class="field">
             <label for="email">Email <span>*</span></label>
-            <input type="email" id="email" name="email" required placeholder="john@pinesgolf.com" />
+            <input type="email" id="email" name="email" required />
           </div>
           <div class="field">
             <label for="phone">Phone</label>
-            <input type="tel" id="phone" name="phone" placeholder="(555) 000-0000" />
+            <input type="tel" id="phone" name="phone" />
           </div>
         </div>
       </div>
@@ -406,21 +410,21 @@
         <div class="field-grid field-grid-2">
           <div class="field">
             <label for="bank-name">Bank name <span>*</span></label>
-            <input type="text" id="bank-name" name="bank_name" placeholder="First National Bank" />
+            <input type="text" id="bank-name" name="bank_name" />
           </div>
           <div class="field">
             <label for="account-name">Account holder name <span>*</span></label>
-            <input type="text" id="account-name" name="account_holder_name" placeholder="Pines Golf Club LLC" />
+            <input type="text" id="account-name" name="account_holder_name" />
           </div>
         </div>
         <div class="field-grid field-grid-2">
           <div class="field">
             <label for="routing">Routing number <span>*</span></label>
-            <input type="text" id="routing" name="routing_number" placeholder="021000021" maxlength="9" />
+            <input type="text" id="routing" name="routing_number" maxlength="9" />
           </div>
           <div class="field">
             <label for="account">Account number <span>*</span></label>
-            <input type="text" id="account" name="account_number" placeholder="••••••••••" />
+            <input type="text" id="account" name="account_number" />
           </div>
         </div>
         <div class="field">
@@ -437,11 +441,11 @@
       <div id="check-fields" class="field-grid">
         <div class="field">
           <label for="check-payable">Make check payable to <span>*</span></label>
-          <input type="text" id="check-payable" name="check_payable_to" placeholder="Pines Golf Club LLC" />
+          <input type="text" id="check-payable" name="check_payable_to" />
         </div>
         <div class="field">
           <label for="check-address">Check mailing address <span>*</span></label>
-          <input type="text" id="check-address" name="check_mailing_address" placeholder="Same as course address, or enter alternate" />
+          <input type="text" id="check-address" name="check_mailing_address" />
         </div>
       </div>
     </div>
@@ -485,7 +489,7 @@
 
       <div class="field" style="margin-top:16px">
         <label for="special-notes">Special placement notes or requests</label>
-        <textarea id="special-notes" name="placement_notes" placeholder="e.g. We have 36 carts and would love more magnets, or we'd like materials for our second location..."></textarea>
+        <textarea id="special-notes" name="placement_notes"></textarea>
       </div>
     </div>
 
@@ -497,11 +501,11 @@
         <div class="field-grid field-grid-2">
           <div class="field">
             <label for="portal-password">Password <span>*</span></label>
-            <input type="password" id="portal-password" name="portal_password" required placeholder="At least 8 characters" autocomplete="new-password" />
+            <input type="password" id="portal-password" name="portal_password" required autocomplete="new-password" />
           </div>
           <div class="field">
             <label for="portal-password-confirm">Confirm password <span>*</span></label>
-            <input type="password" id="portal-password-confirm" name="portal_password_confirm" required placeholder="Repeat password" autocomplete="new-password" />
+            <input type="password" id="portal-password-confirm" name="portal_password_confirm" required autocomplete="new-password" />
           </div>
         </div>
         <div id="password-error" style="display:none;color:var(--red);font-size:13px;margin-top:4px;"></div>
@@ -518,7 +522,7 @@
         <p>The TeeWager Partner Course Program ("Program") allows eligible golf courses ("Partner") to earn referral commissions when golfers who access the TeeWager app via a Partner's unique QR code upgrade to a TeeWager Pro subscription. TeeWager ("Company") reserves the right to modify or terminate this Program at any time with 30 days written notice.</p>
 
         <h3>2. Commission Structure</h3>
-        <p>Partners earn 15% of net revenue collected from each Pro subscription attributed to their unique QR code. Commission is calculated on the net amount received by TeeWager after payment processor fees. Current rates: Monthly Pro ($2.99/mo) → $0.37/mo; Annual Pro ($29.90/yr) → $3.83/yr; Lifetime ($49.99 once) → $6.33 once.</p>
+        <p>Partners earn 15% of net revenue collected from each Pro subscription attributed to their unique QR code. Commission is calculated on the net amount received by TeeWager after payment processor fees. Current rates: Monthly Pro ($4.99/mo) → $0.64/mo; Annual Pro ($49.90/yr) → $6.36/yr; Lifetime ($79.99 once) → $10.20 once.</p>
 
         <h3>3. Attribution</h3>
         <p>A subscription is attributed to a Partner when a user scans the Partner's unique QR code, installs the app, and purchases a Pro subscription within 90 days of their first scan. Each QR code is unique to the Partner and must not be shared with other venues or parties.</p>
@@ -554,15 +558,15 @@
     <!-- SUBMIT -->
     <button type="submit" class="submit-btn" id="submit-btn">Submit partner application →</button>
 
-    <div id="success-msg">
-      <div class="s-icon">🎉</div>
-      <h2>You're in!</h2>
-      <p style="margin-bottom:16px">Your application is submitted. We'll confirm your starter kit is on its way within 2–3 business days.</p>
-      <a href="/portal" style="display:inline-block;background:var(--green);color:#fff;padding:13px 28px;border-radius:12px;font-weight:700;font-size:15px;text-decoration:none;margin-bottom:16px;">Go to my partner portal →</a>
-      <p style="font-size:13px;color:var(--slate-mid)">Log in any time at <strong>teewager.io/portal</strong> with your email and the password you just created.<br>Questions? <a href="mailto:partners@teewager.io" style="color:var(--green)">partners@teewager.io</a></p>
-    </div>
-
   </form>
+
+  <div id="success-msg">
+    <div class="s-icon">🎉</div>
+    <h2>You're in!</h2>
+    <p style="margin-bottom:16px">Your application is submitted. We'll confirm your starter kit is on its way within 2–3 business days.</p>
+    <a href="/portal" style="display:inline-block;background:var(--green);color:#fff;padding:13px 28px;border-radius:12px;font-weight:700;font-size:15px;text-decoration:none;margin-bottom:16px;">Go to my partner portal →</a>
+    <p style="font-size:13px;color:var(--slate-mid)">Log in any time at <strong>teewager.io/portal</strong> with your email and the password you just created.<br>Questions? <a href="mailto:partners@teewager.io" style="color:var(--green)">partners@teewager.io</a></p>
+  </div>
 </div>
 
 <!-- FAQ -->
@@ -643,16 +647,22 @@
 </footer>
 
 <script>
-// Capture ?ref= partner code from URL
+// Pre-fill the partner code from ?ref= URL param, if the partner arrived via
+// their personalized CRM link rather than typing the code in by hand.
 (function() {
   const ref = new URLSearchParams(window.location.search).get('ref');
   if (ref) {
-    document.getElementById('referral-code').value = ref;
-    document.getElementById('ref-display').textContent = ref;
-    const banner = document.getElementById('ref-banner');
-    banner.style.display = 'flex';
+    document.getElementById('partner-code').value = ref;
   }
 })();
+
+// "I don't have a code" clears and disables the code field so it can't be
+// submitted half-filled or stale.
+document.getElementById('no-code-checkbox').addEventListener('change', function() {
+  const input = document.getElementById('partner-code');
+  input.disabled = this.checked;
+  if (this.checked) input.value = '';
+});
 
 function showPayout(type) {
   document.getElementById('ach-fields').style.display = type === 'ach' ? 'grid' : 'none';
@@ -673,16 +683,6 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 // Form submission — inserts directly into Supabase partners table
 document.getElementById('partner-form').addEventListener('submit', async function(e) {
   e.preventDefault();
-
-  // Validate partner code
-  const codeInput = document.getElementById('partner-code');
-  const codeError = document.getElementById('partner-code-error');
-  if (codeInput.value.trim().toLowerCase() !== 'teewagerrevenue') {
-    codeError.style.display = 'block';
-    codeInput.focus();
-    return;
-  }
-  codeError.style.display = 'none';
 
   // Validate passwords
   const pw  = document.getElementById('portal-password').value;
@@ -709,11 +709,17 @@ document.getElementById('partner-form').addEventListener('submit', async functio
   const f = this;
   const get = name => (f.elements[name] ? f.elements[name].value.trim() : '');
 
+  const physicalAddress = get('physical_address');
+
   const payload = {
     course_name:          get('course_name'),
+    physical_address:     physicalAddress,
     city:                 get('city'),
     state:                get('state'),
-    mailing_address:      get('mailing_address'),
+    // Defaults to the physical address when left blank, so mailing-address
+    // features elsewhere (print packets, CSV export) keep working for the
+    // common case where they're the same — same pattern as the CRM.
+    mailing_address:      get('mailing_address') || physicalAddress,
     course_type:          get('course_type'),
     monthly_rounds:       parseInt(get('monthly_rounds')) || null,
     first_name:           get('first_name'),
@@ -738,23 +744,23 @@ document.getElementById('partner-form').addEventListener('submit', async functio
   };
 
   try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/partners`, {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/partner-signup`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'apikey': SUPABASE_ANON_KEY,
-        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-        'Prefer': 'return=minimal',
       },
       body: JSON.stringify(payload),
     });
 
     if (res.ok) {
       f.style.display = 'none';
-      document.getElementById('success-msg').style.display = 'block';
+      const successEl = document.getElementById('success-msg');
+      successEl.style.display = 'block';
+      successEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else {
       const err = await res.json().catch(() => ({}));
-      console.error('Supabase error', err);
+      console.error('Partner signup error', err);
       btn.disabled = false;
       btn.textContent = 'Submit partner application →';
       alert('Something went wrong. Please email partners@teewager.io directly.');

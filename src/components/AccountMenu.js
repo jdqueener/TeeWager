@@ -20,8 +20,8 @@ function initials(name) {
 function Row({ label, value, hint }) {
   return (
     <View style={styles.infoRow}>
-      <Text style={styles.infoLabel}>{label}</Text>
-      <Text style={[styles.infoValue, !value && styles.infoValueEmpty]}>{value || hint || 'Not set'}</Text>
+      <Text style={styles.infoLabel} numberOfLines={1}>{label}</Text>
+      <Text style={[styles.infoValue, !value && styles.infoValueEmpty]} numberOfLines={1}>{value || hint || 'Not set'}</Text>
     </View>
   );
 }
@@ -42,6 +42,9 @@ export default function AccountMenu({ onSignIn, size = 36 }) {
   const [email,        setEmail]        = useState('');
 
   const displayName = profile?.scoring_name || profile?.display_name || user?.email || 'Guest';
+  const planLabel = profile?.is_pro
+    ? (profile?.plan ? `Pro (${profile.plan[0].toUpperCase()}${profile.plan.slice(1)})` : 'Pro')
+    : 'Free';
 
   function openAccount() {
     setFullName(profile?.full_name || '');
@@ -72,16 +75,40 @@ export default function AccountMenu({ onSignIn, size = 36 }) {
     }
   }
 
-  async function openBilling() {
+  function openBilling() {
     if (Platform.OS === 'web') {
       window.open(STRIPE_PORTAL, '_blank');
       return;
     }
     // Native: route to the OS subscription management screen (App Store /
     // Play Store) instead of linking out to Stripe — required for App Store
-    // guideline 3.1.1 compliance.
-    const Purchases = (await import('react-native-purchases')).default;
-    await Purchases.showManageSubscriptions();
+    // guideline 3.1.1 compliance. This modal must be fully dismissed first —
+    // presenting Apple's native subscription sheet while this modal is still
+    // on screen can silently fail to appear at all (a modal-over-modal
+    // presentation conflict), which otherwise looks like nothing happened.
+    setVisible(false);
+    setTimeout(async () => {
+      try {
+        const Purchases = (await import('react-native-purchases')).default;
+        const customerInfo = await Purchases.getCustomerInfo();
+        const hasNativeEntitlement = !!customerInfo.entitlements.active['pro'];
+        // profile.is_pro but RevenueCat has no matching active entitlement —
+        // the grant almost certainly came from a Stripe (web) subscription,
+        // which Apple/Google's native subscription sheet has no knowledge of
+        // at all (it only shows App Store/Play Store purchases), so opening
+        // it here would show nothing useful and no way to actually cancel.
+        if (!hasNativeEntitlement && profile?.is_pro) {
+          Linking.openURL(STRIPE_PORTAL);
+          return;
+        }
+        await Purchases.showManageSubscriptions();
+      } catch (e) {
+        console.warn('Manage subscriptions failed', e);
+        const msg = 'Could not open subscription management. You can also manage your subscription in iOS Settings → your name → Subscriptions.';
+        if (Platform.OS === 'web') window.alert(msg);
+        else Alert.alert('Unable to Open', msg);
+      }
+    }, 300);
   }
 
   async function runDeleteAccount() {
@@ -220,11 +247,11 @@ export default function AccountMenu({ onSignIn, size = 36 }) {
               <Text style={styles.sectionTitle}>Billing</Text>
               <View style={styles.planChip}>
                 <Text style={styles.planChipLabel}>Current plan</Text>
-                <Text style={styles.planChipValue}>Free</Text>
+                <Text style={styles.planChipValue}>{planLabel}</Text>
               </View>
               <TouchableOpacity style={styles.billingBtn} onPress={openBilling} activeOpacity={0.85}>
                 <Text style={styles.billingBtnIcon}>💳</Text>
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.billingBtnText}>Manage billing</Text>
                   <Text style={styles.billingBtnSub}>Upgrade, cancel, or view invoices</Text>
                 </View>
@@ -238,6 +265,19 @@ export default function AccountMenu({ onSignIn, size = 36 }) {
               <TouchableOpacity style={styles.supportRow} onPress={() => Linking.openURL('mailto:support@teewager.io')}>
                 <Text style={styles.supportIcon}>✉️</Text>
                 <Text style={styles.supportText}>support@teewager.io</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Legal */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Legal</Text>
+              <TouchableOpacity style={styles.supportRow} onPress={() => Linking.openURL('https://teewager.io/terms')}>
+                <Text style={styles.supportIcon}>📄</Text>
+                <Text style={styles.supportText}>Terms of Service</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.supportRow} onPress={() => Linking.openURL('https://teewager.io/privacy')}>
+                <Text style={styles.supportIcon}>🔒</Text>
+                <Text style={styles.supportText}>Privacy Policy</Text>
               </TouchableOpacity>
             </View>
 
@@ -258,7 +298,7 @@ export default function AccountMenu({ onSignIn, size = 36 }) {
               onPress={confirmDeleteAccount}
             >
               {deleting
-                ? <ActivityIndicator color="#DC2626" />
+                ? <ActivityIndicator color={colors.destructive} />
                 : <Text style={styles.deleteText}>Delete Account</Text>}
             </TouchableOpacity>
           </ScrollView>
@@ -291,7 +331,7 @@ const styles = StyleSheet.create({
   confirmCard:            { backgroundColor: colors.white, borderRadius: radius.lg, padding: spacing.lg, width: '100%', maxWidth: 340 },
   confirmTitle:           { fontSize: 20, fontWeight: '900', color: colors.textDark, marginBottom: spacing.xs },
   confirmSub:             { fontSize: 14, color: colors.textMid, marginBottom: spacing.lg },
-  confirmDestructive:     { backgroundColor: '#DC2626', borderRadius: radius.pill, paddingVertical: 14, alignItems: 'center', marginBottom: spacing.sm },
+  confirmDestructive:     { backgroundColor: colors.destructive, borderRadius: radius.pill, paddingVertical: 14, alignItems: 'center', marginBottom: spacing.sm },
   confirmDestructiveText: { color: colors.white, fontWeight: '800', fontSize: 16 },
   confirmCancel:          { paddingVertical: 12, alignItems: 'center' },
   confirmCancelText:      { color: colors.textMid, fontSize: 15 },
@@ -320,8 +360,8 @@ const styles = StyleSheet.create({
   editLink:      { fontSize: 14, fontWeight: '700', color: colors.green },
 
   infoRow:       { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 11, borderBottomWidth: 0.5, borderBottomColor: colors.border },
-  infoLabel:     { fontSize: 14, color: colors.textMid, flex: 1 },
-  infoValue:      { fontSize: 14, fontWeight: '600', color: colors.textDark, flex: 1, textAlign: 'right' },
+  infoLabel:     { fontSize: 14, color: colors.textMid, flex: 1, minWidth: 0 },
+  infoValue:      { fontSize: 14, fontWeight: '600', color: colors.textDark, flex: 1, minWidth: 0, textAlign: 'right' },
   infoValueEmpty: { color: colors.textLight, fontWeight: '400', fontStyle: 'italic' },
 
   fieldLabel:    { fontSize: 12, fontWeight: '700', color: colors.textMid, marginBottom: 4, marginTop: spacing.sm },
@@ -329,7 +369,7 @@ const styles = StyleSheet.create({
   input:         { backgroundColor: colors.background, borderRadius: radius.sm, borderWidth: 1.5, borderColor: colors.border, padding: 13, fontSize: 15, color: colors.textDark, marginBottom: spacing.xs },
   inputDisabled: { opacity: 0.5 },
 
-  errorText:     { fontSize: 13, color: '#DC2626', marginTop: spacing.xs },
+  errorText:     { fontSize: 13, color: colors.destructive, marginTop: spacing.xs },
   savedText:     { fontSize: 13, color: colors.green, fontWeight: '700', marginTop: spacing.xs, marginBottom: spacing.xs },
 
   editBtns:      { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
@@ -353,7 +393,7 @@ const styles = StyleSheet.create({
   supportText:   { fontSize: 14, color: colors.green, fontWeight: '600' },
 
   signOutBtn:    { backgroundColor: '#FEF2F2', borderRadius: radius.md, paddingVertical: 15, alignItems: 'center', borderWidth: 1, borderColor: '#FCA5A5' },
-  signOutText:   { fontSize: 16, fontWeight: '700', color: '#DC2626' },
+  signOutText:   { fontSize: 16, fontWeight: '700', color: colors.destructive },
 
   deleteBtn:     { marginTop: spacing.sm, paddingVertical: 13, alignItems: 'center' },
   deleteText:    { fontSize: 14, color: colors.textLight, textDecorationLine: 'underline' },

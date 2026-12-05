@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, ScrollView,
-  StyleSheet, Switch, Modal, FlatList, ActivityIndicator, Platform, Linking, Image, Alert,
+  StyleSheet, Switch, Modal, FlatList, ActivityIndicator, Platform, Linking, Image, Alert, TouchableWithoutFeedback,
 } from 'react-native';
 const ImagePicker = Platform.OS !== 'web' ? require('expo-image-picker') : null;
 import { useGame } from '../context/GameContext';
@@ -13,7 +13,10 @@ import NativeSelect from '../components/NativeSelect';
 import AccountMenu from '../components/AccountMenu';
 import AuthScreen from './AuthScreen';
 import OnboardingScreen from './OnboardingScreen';
-import { loadSavedPlayers, savePlayer, deleteSavedPlayer, hasOnboarded, setOnboarded, loadGuestFlag, saveGuestFlag } from '../utils/storage';
+import QRWelcomeScreen from './QRWelcomeScreen';
+import LastRoundScreen from './LastRoundScreen';
+import { getReferral } from '../utils/referral';
+import { loadSavedPlayers, savePlayer, deleteSavedPlayer, hasOnboarded, setOnboarded, loadGuestFlag, saveGuestFlag, clearGuestFlag, saveCustomDefs, loadBeanPreferences, saveBeanPreferences } from '../utils/storage';
 import { useAuth } from '../context/AuthContext';
 import {
   searchCoursesByName,
@@ -28,7 +31,30 @@ import { searchCustomCourses, saveCustomCourse, parseScorecardImage } from '../u
 
 const MAX_FREE_PLAYERS = 4;
 const MAX_PRO_PLAYERS  = 5;
+const HERO_SETUP_RATIO = 1572 / 1001;
 const TEE_COLORS = { Blue: '#1a6fb5', White: '#e0e0e0', Red: '#c0392b', Gold: '#B8860B', Black: '#222', Green: '#1A4A2E' };
+
+// Brief explanations shown by the "?" badge on each Game mode button.
+// Each game's format options are listed inside its own popup.
+const INFO_CONTENT = {
+  beans: {
+    title: '🫘 Beans',
+    desc: 'Earn "beans" for skins, birdies, long drive, closest-to-pin, and more. Settle up in dollars per bean at the end of the round.',
+    formats: [
+      { label: '👤 Individual', desc: 'Every player enters their own score and earns beans on their own.' },
+      { label: '🎯 Scramble', desc: 'Players share one score per hole — either the whole group, or two 2-player teams. Some beans (like Long Drive and KP) are still tracked per player.' },
+    ],
+  },
+  nassau: {
+    title: '⛳ Nassau',
+    desc: 'A classic golf bet — three separate wagers: front 9, back 9, and the full 18.',
+    formats: [
+      { label: '👤 Individual — Match Play', desc: 'Every player competes against every other player, hole-by-hole. Works for 2-5 players, with presses available between any pair once they\'re 2 down.' },
+      { label: '👤 Individual — Stroke Play', desc: 'Every player competes on their own — lowest total strokes wins each leg. Works for 2-5 players. No presses.' },
+      { label: '👥 2v2 Teams', desc: 'Split into two teams of 2. Best Ball or Scramble — team vs. team, hole-by-hole, with presses.' },
+    ],
+  },
+};
 
 // Shared 2v2 team-assignment picker — used for both Nassau Teams and Beans team scramble,
 // so the two-slot swap logic (and its selects) only live in one place.
@@ -77,7 +103,7 @@ function TeamAssignmentPicker({ names, teamAssign, setTeamAssign }) {
           ))}
         </View>
         <View style={[styles.teamColumn, styles.teamColumnB]}>
-          <Text style={[styles.teamColumnHeader, { color: '#1d6fa4' }]}>Team B</Text>
+          <Text style={[styles.teamColumnHeader, { color: colors.teamBlue }]}>Team B</Text>
           {[2, 3].map(slot => (
             Platform.OS === 'web' ? (
               <select key={slot} value={slots[slot]} onChange={e => pickPlayer(slot, Number(e.target.value))} style={sel}>
@@ -95,8 +121,10 @@ function TeamAssignmentPicker({ names, teamAssign, setTeamAssign }) {
 }
 
 export default function SetupScreen() {
-  const { dispatch, pro, setPro, canPlay, roundsLeft } = useGame();
+  const { state, dispatch, pro, setPro, canPlay, roundsLeft, lastRound } = useGame();
   const [trialExpiredVisible, setTrialExpiredVisible] = useState(false);
+  const [viewingLastRound, setViewingLastRound] = useState(false);
+  const [heroWidth, setHeroWidth] = useState(0);
   const [playerCount, setPlayerCount] = useState(2);
   const [holeCount, setHoleCount] = useState(18);
   const [nineChoice, setNineChoice] = useState('front'); // 'front' | 'back'
@@ -104,15 +132,26 @@ export default function SetupScreen() {
   const [gameMode, setGameMode] = useState('beans'); // 'beans' | 'nassau'
   const [nassauStake, setNassauStake] = useState('5.00');
   const [nassauFormat, setNassauFormat] = useState('individual'); // 'individual' | 'teams'
+  const [nassauScoring, setNassauScoring] = useState('match'); // individual only: 'match' | 'stroke'
   const [teamSubFormat, setTeamSubFormat] = useState('match-play'); // 'match-play' | 'scramble'
   const [teamAssign, setTeamAssign] = useState([0, 0, 1, 1]); // team index per player slot
   const [beansFormat, setBeansFormat] = useState('individual'); // 'individual' | 'scramble'
   const [beansScrambleMode, setBeansScrambleMode] = useState('group'); // 'group' | 'teams'
   const [beanValue, setBeanValue] = useState('1.00');
+  const [infoModal, setInfoModal] = useState(null); // { title, items } or null
   const [enabledBeans, setEnabledBeans] = useState(
     new Set(BEAN_DEFS.map(b => b.id))
   );
-  const [customBeans, setCustomBeans] = useState([]);
+  // Once a bean preference is saved, the full toggle list collapses behind a
+  // summary on future visits (fewer things to re-configure every round) —
+  // "Adjust" re-expands it.
+  const [beanPrefsSaved, setBeanPrefsSaved] = useState(false);
+  const [beanListExpanded, setBeanListExpanded] = useState(true);
+  // Seeded from state.customBeans (restored on app load from storage.js's
+  // saveCustomDefs/loadCustomDefs, or carried over from the just-finished
+  // round) — otherwise a custom bean only ever lived for a single round
+  // before vanishing, since this screen always started from an empty list.
+  const [customBeans, setCustomBeans] = useState(() => state.customBeans || []);
   const [pressEnabled, setPressEnabled] = useState(false);
   const [pressMode, setPressMode] = useState('anytime');
   const [spotsEnabled, setSpotsEnabled] = useState(false);
@@ -122,19 +161,35 @@ export default function SetupScreen() {
   const { user } = useAuth();
   const [paywallVisible, setPaywallVisible] = useState(false);
 
-  // Read ?mode= from URL on web to auto-open auth in correct tab
+  // Read ?mode= or a /signup, /signin path from the URL on web to auto-open
+  // auth in the correct tab — e.g. a reviewer or marketing link landing on
+  // teewager.io/signup should open the signup form, not the guest setup flow.
   const urlMode = (() => {
     if (Platform.OS !== 'web') return null;
-    try { return (new URLSearchParams(window.location.search)).get('mode') ?? null; } catch { return null; }
+    try {
+      const qp = (new URLSearchParams(window.location.search)).get('mode');
+      if (qp) return qp;
+      const path = window.location.pathname.replace(/\/+$/, '');
+      if (path === '/signup' || path === '/app/signup') return 'signup';
+      if (path === '/signin' || path === '/app/signin') return 'signin';
+      return null;
+    } catch { return null; }
   })();
   const isGuest = () => { try { return sessionStorage.getItem('tw_guest') === '1'; } catch { return false; } };
   const setGuest = () => { try { sessionStorage.setItem('tw_guest', '1'); } catch {} };
+  const clearGuest = () => { try { sessionStorage.removeItem('tw_guest'); } catch {} };
   const [guestMode, setGuestMode] = useState(isGuest);
   const guestModeRef = useRef(isGuest());
   const mountedRef = useRef(false);
   const [authVisible, setAuthVisible] = useState(() => !user && !isGuest() || urlMode === 'signin' || urlMode === 'signup');
   const [authInitialMode, setAuthInitialMode] = useState(urlMode === 'signup' ? 'signup' : 'signin');
   const [onboardingVisible, setOnboardingVisible] = useState(false);
+  // A partner course's QR code (?ref=) lands here as a brand-new web visitor
+  // — lead with "download the app" instead of the normal sign-up/sign-in
+  // prompt, unless they followed an explicit /signup or /signin link instead.
+  const [qrWelcomeVisible, setQrWelcomeVisible] = useState(() =>
+    Platform.OS === 'web' && !!getReferral() && !user && !isGuest() && urlMode !== 'signin' && urlMode !== 'signup'
+  );
 
   // Persist "continue as guest" so it's remembered across app launches —
   // sessionStorage (web) has no native equivalent, so native uses AsyncStorage
@@ -165,6 +220,20 @@ export default function SetupScreen() {
     });
   }, []);
 
+  // Restore a saved bean preference, if one exists, and collapse the full
+  // toggle list behind a summary — it only shows expanded on a visit where
+  // nothing's been saved yet, or when "Adjust" is tapped.
+  useEffect(() => {
+    loadBeanPreferences().then(saved => {
+      if (saved && saved.length) {
+        const standardIds = new Set(BEAN_DEFS.map(b => b.id));
+        setEnabledBeans(new Set(saved.filter(id => standardIds.has(id))));
+        setBeanPrefsSaved(true);
+        setBeanListExpanded(false);
+      }
+    });
+  }, []);
+
   function handleOnboardingDone(intent) {
     setOnboarded();
     setOnboardingVisible(false);
@@ -184,6 +253,15 @@ export default function SetupScreen() {
     if (!mountedRef.current) { mountedRef.current = true; return; }
     if (user) {
       setAuthVisible(false);
+      // A real sign-in supersedes any earlier "continue as guest" choice —
+      // clear it so a later sign-out correctly reopens the auth screen
+      // instead of silently dropping back into guest mode.
+      if (guestModeRef.current) {
+        guestModeRef.current = false;
+        setGuestMode(false);
+        if (Platform.OS === 'web') clearGuest();
+        else clearGuestFlag().catch(() => {});
+      }
     } else if (!guestModeRef.current) {
       setAuthInitialMode('signin');
       setAuthVisible(true);
@@ -381,6 +459,13 @@ export default function SetupScreen() {
     });
   }
 
+  function saveBeanPrefs() {
+    const standardIds = new Set(BEAN_DEFS.map(b => b.id));
+    saveBeanPreferences([...enabledBeans].filter(id => standardIds.has(id)));
+    setBeanPrefsSaved(true);
+    Alert.alert('Saved', 'Your bean selection will be used by default next time.');
+  }
+
   async function startRound() {
     if (!canPlay) { setTrialExpiredVisible(true); return; }
     const players = names.slice(0, playerCount).map(n => n.trim());
@@ -448,6 +533,7 @@ export default function SetupScreen() {
     }
 
     const validCustom = customBeans.filter(b => b.name.trim());
+    await saveCustomDefs(validCustom);
     const isGroupScramble = gameMode === 'beans' && beansFormat === 'scramble' && beansScrambleMode === 'group';
     const allEnabled = [...enabledBeans].filter(id =>
       (!id.startsWith('custom_') || validCustom.some(b => b.id === id))
@@ -466,6 +552,7 @@ export default function SetupScreen() {
             ]
           : null,
         nassauTeamFormat: nassauFormat === 'teams' ? teamSubFormat : 'match-play',
+        nassauScoring: nassauFormat === 'individual' ? nassauScoring : 'match',
         beansTeams: (gameMode === 'beans' && beansFormat === 'scramble')
           ? (beansScrambleMode === 'teams'
               ? [
@@ -493,21 +580,41 @@ export default function SetupScreen() {
     <View style={styles.root}>
       <ProBanner pro={pro} onUpgrade={() => setPaywallVisible(true)} />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <View style={styles.hero}>
-          <View style={styles.heroGlow} />
-          <View style={styles.heroEmojiRing}>
-            <Text style={styles.heroEmoji}>⛳</Text>
-          </View>
-          <Text style={styles.heroTitle}>TeeWager</Text>
-          <View style={styles.heroDivider} />
-          <Text style={styles.heroSub}>Set up your round</Text>
+        <View style={styles.hero} onLayout={e => setHeroWidth(e.nativeEvent.layout.width)}>
+          {heroWidth > 0 && (
+            <Image
+              source={require('../../assets/hero-setup.webp')}
+              style={[styles.heroImage, { width: heroWidth, height: heroWidth / HERO_SETUP_RATIO }]}
+              resizeMode="cover"
+            />
+          )}
         </View>
+
+        {lastRound && (
+          <TouchableOpacity style={styles.lastRoundCard} onPress={() => setViewingLastRound(true)} activeOpacity={0.85}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.lastRoundTitle}>View Last Round</Text>
+              <Text style={styles.lastRoundSub} numberOfLines={1}>
+                {lastRound.course?.name || `${lastRound.players?.length || 0} players`} · {lastRound.holeCount || 18} holes
+              </Text>
+            </View>
+            <Text style={styles.lastRoundChevron}>›</Text>
+          </TouchableOpacity>
+        )}
+
+        <Modal visible={viewingLastRound} animationType="slide" onRequestClose={() => setViewingLastRound(false)}>
+          <LastRoundScreen lastRound={lastRound} onClose={() => setViewingLastRound(false)} />
+        </Modal>
 
         <Modal visible={onboardingVisible} animationType="fade">
           <OnboardingScreen onDone={handleOnboardingDone} />
         </Modal>
 
-        <Modal visible={authVisible} animationType="slide" onRequestClose={() => { markGuest(); setAuthVisible(false); }}>
+        <Modal visible={qrWelcomeVisible} animationType="fade" onRequestClose={() => setQrWelcomeVisible(false)}>
+          <QRWelcomeScreen referralCode={getReferral()} onContinueInBrowser={() => setQrWelcomeVisible(false)} />
+        </Modal>
+
+        <Modal visible={authVisible && !qrWelcomeVisible} animationType="slide" onRequestClose={() => { markGuest(); setAuthVisible(false); }}>
           <AuthScreen onSkip={(asGuest) => { if (asGuest) markGuest(); setAuthVisible(false); }} initialMode={authInitialMode} />
         </Modal>
 
@@ -619,14 +726,14 @@ export default function SetupScreen() {
         {selectedCourse && !showManualEntry && availableTees.length > 0 && (
           <>
             <Text style={styles.label}>Tees</Text>
-            <View style={styles.row}>
+            <View style={styles.teeRow}>
               {availableTees.map(tee => (
                 <TouchableOpacity
                   key={tee}
                   style={[styles.teeBtn, selectedTee === tee && { backgroundColor: TEE_COLORS[tee] ?? colors.green, borderColor: TEE_COLORS[tee] ?? colors.green }]}
                   onPress={() => setSelectedTee(tee)}
                 >
-                  <Text style={[styles.teeBtnText, selectedTee === tee && styles.teeBtnTextActive]}>{tee}</Text>
+                  <Text style={[styles.teeBtnText, selectedTee === tee && styles.teeBtnTextActive]} numberOfLines={1}>{tee}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -731,7 +838,7 @@ export default function SetupScreen() {
                 style={[styles.countBtn, playerCount === n && styles.countBtnActive, locked && styles.countBtnLocked]}
                 onPress={() => locked ? setPaywallVisible(true) : setPlayerCount(n)}
               >
-                <Text style={[styles.countBtnText, playerCount === n && styles.countBtnTextActive]}>
+                <Text style={[styles.countBtnText, playerCount === n && styles.countBtnTextActive, locked && styles.countBtnTextLocked]}>
                   {n}{locked ? ' 🔒' : ''}
                 </Text>
               </TouchableOpacity>
@@ -765,16 +872,25 @@ export default function SetupScreen() {
             { id: 'beans',  label: '🫘 Beans' },
             { id: 'nassau', label: '⛳ Nassau' },
           ].map(({ id, label }) => (
-            <TouchableOpacity
-              key={id}
-              style={[styles.gameModeBtn, gameMode === id && styles.gameModeBtnActive]}
-              onPress={() => setGameMode(id)}
-              activeOpacity={0.8}
-            >
-              <Text style={[styles.gameModeBtnText, gameMode === id && styles.gameModeBtnTextActive]}>
-                {label}
-              </Text>
-            </TouchableOpacity>
+            <View key={id} style={styles.gameModeBtnWrap}>
+              <TouchableOpacity
+                style={[styles.gameModeBtn, gameMode === id && styles.gameModeBtnActive]}
+                onPress={() => setGameMode(id)}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.gameModeBtnText, gameMode === id && styles.gameModeBtnTextActive]}>
+                  {label}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.gameModeInfoBadge}
+                onPress={() => setInfoModal(INFO_CONTENT[id])}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.gameModeInfoBadgeText}>?</Text>
+              </TouchableOpacity>
+            </View>
           ))}
         </View>
 
@@ -783,7 +899,7 @@ export default function SetupScreen() {
             <Text style={styles.label}>Format</Text>
             <View style={styles.gameModeRow}>
               {[
-                { id: 'individual', label: '👤 Stroke-Play' },
+                { id: 'individual', label: '👤 Individual' },
                 { id: 'teams',      label: '👥 2v2 Teams' },
               ].map(({ id, label }) => (
                 <TouchableOpacity
@@ -798,6 +914,31 @@ export default function SetupScreen() {
                 </TouchableOpacity>
               ))}
             </View>
+
+            {nassauFormat === 'individual' && (
+              <>
+                <Text style={styles.label}>Scoring</Text>
+                {[
+                  { id: 'match',  label: 'Match Play',  desc: 'Win the most holes head-to-head. Presses available between any pair once they\'re 2 down.' },
+                  { id: 'stroke', label: 'Stroke Play', desc: 'Lowest total strokes wins each leg (front / back / total). No presses.' },
+                ].map(({ id, label, desc }) => (
+                  <TouchableOpacity
+                    key={id}
+                    style={[styles.formatOptionRow, nassauScoring === id && styles.formatOptionRowActive]}
+                    onPress={() => setNassauScoring(id)}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[styles.formatRadio, nassauScoring === id && styles.formatRadioActive]}>
+                      {nassauScoring === id && <View style={styles.formatRadioDot} />}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.formatOptionLabel, nassauScoring === id && { color: colors.green }]}>{label}</Text>
+                      <Text style={styles.formatOptionDesc}>{desc}</Text>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </>
+            )}
 
             {nassauFormat === 'teams' && playerCount === 4 && (
               <TeamAssignmentPicker names={names} teamAssign={teamAssign} setTeamAssign={setTeamAssign} />
@@ -874,7 +1015,7 @@ export default function SetupScreen() {
             <Text style={styles.label}>Scoring</Text>
             {[
               { id: 'group', label: 'Group',      desc: `All ${playerCount} players share one score. Long Drive, KP, and a few other beans are still tracked per player.` },
-              { id: 'teams', label: '2v2 Teams',  desc: 'Two teams of 2, each sharing one score. Beans are awarded to the winning team.' },
+              { id: 'teams', label: '2v2 Teams',  desc: 'Two teams of 2, each sharing one score. Long Drive, KP, and a few other beans are still earned individually.' },
             ].map(({ id, label, desc }) => (
               <TouchableOpacity
                 key={id}
@@ -897,6 +1038,43 @@ export default function SetupScreen() {
             {beansScrambleMode === 'teams' && playerCount !== 4 && (
               <Text style={styles.fieldHint}>⚠️ Set player count to 4 to use 2v2 Teams.</Text>
             )}
+          </>
+        )}
+
+        {/* Press — only meaningful for individual (non-scramble, non-team)
+            beans rounds; the final settle-up math only accounts for it in
+            that case. */}
+        {beansFormat === 'individual' && (
+          <View style={styles.beanRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.beanName}>Enable Press</Text>
+              <Text style={styles.beanDesc}>Raise the bean value partway through the round</Text>
+            </View>
+            <Switch value={pressEnabled} onValueChange={setPressEnabled} trackColor={{ true: colors.green }} />
+          </View>
+        )}
+        {beansFormat === 'individual' && pressEnabled && (
+          <>
+            {[
+              { id: 'anytime', label: 'Anytime',  desc: 'Any player can press at any point — the new value applies from that hole forward.' },
+              { id: 'tenth',   label: '10th Hole', desc: 'Bean value doubles (or your chosen amount) starting on the back nine.' },
+              { id: 'perHole', label: 'Per Hole',  desc: 'A side bet between specific players on one hole only, at its own value.' },
+            ].map(({ id, label, desc }) => (
+              <TouchableOpacity
+                key={id}
+                style={[styles.formatOptionRow, pressMode === id && styles.formatOptionRowActive]}
+                onPress={() => setPressMode(id)}
+                activeOpacity={0.8}
+              >
+                <View style={[styles.formatRadio, pressMode === id && styles.formatRadioActive]}>
+                  {pressMode === id && <View style={styles.formatRadioDot} />}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.formatOptionLabel, pressMode === id && { color: colors.green }]}>{label}</Text>
+                  <Text style={styles.formatOptionDesc}>{desc}</Text>
+                </View>
+              </TouchableOpacity>
+            ))}
           </>
         )}
 
@@ -947,63 +1125,80 @@ export default function SetupScreen() {
         {beansFormat === 'scramble' && beansScrambleMode === 'group' && (
           <Text style={styles.fieldHint}>Group Scramble: only beans independent of the shared score are offered.</Text>
         )}
-        {BEAN_DEFS.filter(b => !b.impromptu)
-          .filter(b => !(beansFormat === 'scramble' && beansScrambleMode === 'group') || SCRAMBLE_GROUP_BEAN_IDS.includes(b.id))
-          .map(bean => {
-          const locked = !bean.free && !pro;
-          const on = enabledBeans.has(bean.id);
-          return (
-            <React.Fragment key={bean.id}>
-              <View style={[styles.beanRow, { borderLeftColor: locked ? colors.gold : colors.green }]}>
-                <View style={[styles.beanDot, { backgroundColor: locked ? colors.gold : colors.green }]} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.beanName}>
-                    {bean.name}
-                    {locked && <Text style={styles.beanProBadge}> PRO</Text>}
-                    <Text style={[styles.beanValue, bean.v < 0 && styles.neg]}>
-                      {'  '}{beanLabel(bean.v, bean.awardToOthers)}
-                    </Text>
-                  </Text>
-                  {bean.desc ? <Text style={styles.beanDesc}>{bean.desc}</Text> : null}
-                </View>
-                <Switch
-                  value={on}
-                  onValueChange={() => toggleBean(bean.id, bean.free)}
-                  trackColor={{ true: colors.green }}
-                  disabled={locked && !pro}
-                />
-              </View>
-              {bean.id === 'longDrive' && on && (
-                <View style={styles.carryoverRow}>
-                  <Text style={styles.carryoverIcon}>↩</Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.carryoverLabel}>Carry over Long Drive</Text>
-                    <Text style={styles.carryoverDesc}>No winner = bean rolls to next hole</Text>
+        {beanPrefsSaved && !beanListExpanded ? (
+          <View style={styles.beanPrefsCollapsed}>
+            <Text style={styles.beanPrefsSummary} numberOfLines={2}>
+              {BEAN_DEFS.filter(b => !b.impromptu && enabledBeans.has(b.id)).map(b => b.name).join(', ') || 'No beans selected'}
+            </Text>
+            <TouchableOpacity onPress={() => setBeanListExpanded(true)} activeOpacity={0.7}>
+              <Text style={styles.beanPrefsAdjustLink}>Adjust</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <>
+            {BEAN_DEFS.filter(b => !b.impromptu)
+              .filter(b => !(beansFormat === 'scramble' && beansScrambleMode === 'group') || SCRAMBLE_GROUP_BEAN_IDS.includes(b.id))
+              .map(bean => {
+              const locked = !bean.free && !pro;
+              const on = enabledBeans.has(bean.id);
+              return (
+                <React.Fragment key={bean.id}>
+                  <View style={[styles.beanRow, { borderLeftColor: locked ? colors.gold : colors.green }]}>
+                    <View style={[styles.beanDot, { backgroundColor: locked ? colors.gold : colors.green }]} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.beanName}>
+                        {bean.name}
+                        {locked && <Text style={styles.beanProBadge}> PRO</Text>}
+                        <Text style={[styles.beanValue, bean.v < 0 && styles.neg]}>
+                          {'  '}{beanLabel(bean.v, bean.awardToOthers)}
+                        </Text>
+                      </Text>
+                      {bean.desc ? <Text style={styles.beanDesc}>{bean.desc}</Text> : null}
+                    </View>
+                    <Switch
+                      value={on}
+                      onValueChange={() => toggleBean(bean.id, bean.free)}
+                      trackColor={{ true: colors.green }}
+                    />
                   </View>
-                  <Switch
-                    value={ldCarryoverEnabled}
-                    onValueChange={setLdCarryoverEnabled}
-                    trackColor={{ true: colors.green }}
-                  />
-                </View>
-              )}
-              {bean.id === 'kp' && on && (
-                <View style={styles.carryoverRow}>
-                  <Text style={styles.carryoverIcon}>↩</Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.carryoverLabel}>Carry over KP</Text>
-                    <Text style={styles.carryoverDesc}>No winner = bean rolls to next hole</Text>
-                  </View>
-                  <Switch
-                    value={kpCarryoverEnabled}
-                    onValueChange={setKpCarryoverEnabled}
-                    trackColor={{ true: colors.green }}
-                  />
-                </View>
-              )}
-            </React.Fragment>
-          );
-        })}
+                  {bean.id === 'longDrive' && on && (
+                    <View style={styles.carryoverRow}>
+                      <Text style={styles.carryoverIcon}>↩</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.carryoverLabel}>Carry over Long Drive</Text>
+                        <Text style={styles.carryoverDesc}>No winner = bean rolls to next hole</Text>
+                      </View>
+                      <Switch
+                        value={ldCarryoverEnabled}
+                        onValueChange={setLdCarryoverEnabled}
+                        trackColor={{ true: colors.green }}
+                      />
+                    </View>
+                  )}
+                  {bean.id === 'kp' && on && (
+                    <View style={styles.carryoverRow}>
+                      <Text style={styles.carryoverIcon}>↩</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.carryoverLabel}>Carry over KP</Text>
+                        <Text style={styles.carryoverDesc}>No winner = bean rolls to next hole</Text>
+                      </View>
+                      <Switch
+                        value={kpCarryoverEnabled}
+                        onValueChange={setKpCarryoverEnabled}
+                        trackColor={{ true: colors.green }}
+                      />
+                    </View>
+                  )}
+                </React.Fragment>
+              );
+            })}
+
+            <TouchableOpacity style={styles.saveBeanPrefsBtn} onPress={saveBeanPrefs} activeOpacity={0.7}>
+              <Text style={styles.saveBeanPrefsText}>💾 Save bean preferences</Text>
+            </TouchableOpacity>
+            <Text style={styles.fieldHint}>Saves this selection as your default — collapsed to a summary on future visits, with an Adjust link to reopen it.</Text>
+          </>
+        )}
 
         {customBeans.map(bean => (
           <View key={bean.id} style={[styles.beanRow, { borderLeftColor: colors.green }]}>
@@ -1059,7 +1254,7 @@ export default function SetupScreen() {
               keyExtractor={item => item}
               renderItem={({ item }) => (
                 <View style={styles.pickerItem}>
-                  <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }} onPress={() => selectSavedPlayer(item)}>
+                  <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0 }} onPress={() => selectSavedPlayer(item)}>
                     <View style={styles.pickerAvatar}>
                       <Text style={styles.pickerAvatarText}>{item.slice(0,2).toUpperCase()}</Text>
                     </View>
@@ -1118,23 +1313,60 @@ export default function SetupScreen() {
       <Modal visible={trialExpiredVisible} transparent animationType="fade">
         <View style={styles.promptOverlay}>
           <View style={styles.promptCard}>
-            <Text style={styles.trialExpiredEmoji}>⛳</Text>
+            <View style={styles.trialExpiredLogoWrap}>
+              <Image source={require('../../assets/icon.png')} style={styles.trialExpiredLogo} resizeMode="cover" />
+            </View>
             <Text style={styles.promptTitle}>Free trial complete</Text>
             <Text style={styles.promptSub}>
               You've played your 3 free rounds. Upgrade to TeeWager Pro to keep playing unlimited rounds and unlock all features.
             </Text>
             <TouchableOpacity
               style={styles.promptSave}
-              onPress={() => { setTrialExpiredVisible(false); Linking.openURL('https://www.teewager.io/upgrade'); }}
+              onPress={() => {
+                setTrialExpiredVisible(false);
+                // App Store guideline 3.1.1 — never link out to purchase a
+                // subscription from inside the iOS/Android app; only the web
+                // build may send users to Stripe. Native always uses IAP.
+                if (Platform.OS === 'web') Linking.openURL('https://www.teewager.io/upgrade');
+                else setPaywallVisible(true);
+              }}
               activeOpacity={0.85}
             >
-              <Text style={styles.promptSaveText}>Upgrade at teewager.io →</Text>
+              <Text style={styles.promptSaveText}>{Platform.OS === 'web' ? 'Upgrade at teewager.io →' : 'Upgrade to Pro →'}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.promptSkip} onPress={() => setTrialExpiredVisible(false)}>
               <Text style={styles.promptSkipText}>Maybe later</Text>
             </TouchableOpacity>
           </View>
         </View>
+      </Modal>
+
+      {/* Info popup for the "?" badge on each Game mode button. */}
+      <Modal visible={!!infoModal} transparent animationType="fade" onRequestClose={() => setInfoModal(null)}>
+        <TouchableOpacity style={styles.infoOverlay} activeOpacity={1} onPress={() => setInfoModal(null)}>
+          <TouchableWithoutFeedback>
+            <View style={[styles.infoCard, { maxHeight: '85%' }]}>
+              {infoModal && (
+                <>
+                  <Text style={styles.infoTitle}>{infoModal.title}</Text>
+                  <ScrollView style={styles.infoScroll} showsVerticalScrollIndicator={false}>
+                    <Text style={styles.infoDesc}>{infoModal.desc}</Text>
+                    <Text style={styles.infoFormatsHeading}>Formats</Text>
+                    {infoModal.formats.map((f, fi) => (
+                      <View key={fi} style={styles.infoSubItem}>
+                        <Text style={styles.infoSubLabel}>{f.label}</Text>
+                        <Text style={styles.infoSubDesc}>{f.desc}</Text>
+                      </View>
+                    ))}
+                  </ScrollView>
+                  <TouchableOpacity style={styles.infoCloseBtn} onPress={() => setInfoModal(null)}>
+                    <Text style={styles.infoCloseBtnText}>Got it</Text>
+                  </TouchableOpacity>
+                </>
+              )}
+            </View>
+          </TouchableWithoutFeedback>
+        </TouchableOpacity>
       </Modal>
     </View>
   );
@@ -1153,31 +1385,47 @@ const styles = StyleSheet.create({
   teamGrid:             { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm },
   teamColumn:           { flex: 1, borderRadius: radius.md, padding: spacing.sm, borderWidth: 1 },
   teamColumnA:          { borderColor: colors.green, backgroundColor: 'rgba(34,139,34,0.08)' },
-  teamColumnB:          { borderColor: '#1d6fa4', backgroundColor: 'rgba(29,111,164,0.08)' },
+  teamColumnB:          { borderColor: colors.teamBlue, backgroundColor: 'rgba(29,111,164,0.08)' },
   teamColumnHeader:     { fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 },
   teamColumnPlayer:     { fontSize: 13, fontWeight: '600', color: colors.textDark, paddingVertical: 1 },
   teamAssignRow:        { flexDirection: 'row', alignItems: 'center', borderRadius: radius.md, borderWidth: 1.5, padding: spacing.sm, marginBottom: spacing.xs },
   teamAssignRowA:       { borderColor: colors.green, backgroundColor: 'rgba(34,139,34,0.06)' },
-  teamAssignRowB:       { borderColor: '#1d6fa4', backgroundColor: 'rgba(29,111,164,0.06)' },
-  teamAssignName:       { flex: 1, fontSize: 15, fontWeight: '600', color: colors.textDark },
+  teamAssignRowB:       { borderColor: colors.teamBlue, backgroundColor: 'rgba(29,111,164,0.06)' },
   teamAssignBadge:      { fontSize: 13, fontWeight: '700' },
   teamToggle:           { flexDirection: 'row', gap: 6 },
   teamToggleBtn:        { paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.offWhite },
   teamToggleBtnA:       { borderColor: colors.green, backgroundColor: colors.green },
-  teamToggleBtnB:       { borderColor: '#1d6fa4', backgroundColor: '#1d6fa4' },
+  teamToggleBtnB:       { borderColor: colors.teamBlue, backgroundColor: colors.teamBlue },
   teamToggleBtnText:    { fontSize: 12, fontWeight: '700', color: colors.textMid },
   teamToggleBtnTextActive: { color: colors.white },
 
   // Hero header
-  hero:      { backgroundColor: colors.green, borderRadius: radius.xl, paddingVertical: spacing.xl, paddingHorizontal: spacing.md, marginBottom: spacing.lg, alignItems: 'center', overflow: 'hidden', ...shadow.green },
-  heroGlow:  { position: 'absolute', top: -70, width: 220, height: 220, borderRadius: 110, backgroundColor: 'rgba(45,107,68,0.55)' },
-  heroEmojiRing: { width: 74, height: 74, borderRadius: 37, backgroundColor: 'rgba(255,255,255,0.10)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center', marginBottom: spacing.sm },
-  heroEmoji: { fontSize: 38 },
-  heroTitle: { fontSize: 38, fontWeight: '900', color: colors.white, textAlign: 'center', letterSpacing: -1 },
-  heroDivider: { width: 40, height: 3, borderRadius: 2, backgroundColor: colors.goldLight, marginTop: spacing.sm, marginBottom: 2 },
-  heroSub:   { fontSize: 13, color: 'rgba(255,255,255,0.78)', textAlign: 'center', marginTop: 6, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1.5 },
+  hero:      { borderRadius: radius.xl, marginBottom: spacing.lg, overflow: 'hidden', ...shadow.green },
+  heroImage: { width: '100%' },
+
+  // Last round history card
+  lastRoundCard:    { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.white, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.md, marginBottom: spacing.lg, ...shadow.sm },
+  lastRoundTitle:   { fontSize: 15, fontWeight: '700', color: colors.textDark },
+  lastRoundSub:     { fontSize: 12, color: colors.textLight, marginTop: 2 },
+  lastRoundChevron: { fontSize: 22, color: colors.textLight, fontWeight: '300' },
 
   label:   { fontSize: 12, fontWeight: '800', color: colors.textMid, marginTop: spacing.lg, marginBottom: spacing.sm, textTransform: 'uppercase', letterSpacing: 1 },
+
+  gameModeBtnWrap:      { flex: 1, position: 'relative' },
+  gameModeInfoBadge:    { position: 'absolute', top: -6, right: -6, width: 20, height: 20, borderRadius: 10, backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.textLight, alignItems: 'center', justifyContent: 'center', zIndex: 10 },
+  gameModeInfoBadgeText:{ fontSize: 11, fontWeight: '800', color: colors.textLight, lineHeight: 13 },
+
+  infoOverlay:   { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: spacing.xl },
+  infoCard:      { backgroundColor: colors.white, borderRadius: radius.lg, padding: spacing.lg, width: '100%', maxWidth: 360, ...shadow.md },
+  infoTitle:     { fontSize: 16, fontWeight: '900', color: colors.textDark, marginBottom: spacing.sm },
+  infoScroll:    { maxHeight: 420 },
+  infoDesc:      { fontSize: 13, color: colors.textMid, lineHeight: 18, marginBottom: spacing.md },
+  infoFormatsHeading: { fontSize: 11, fontWeight: '800', color: colors.textMid, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: spacing.sm },
+  infoSubItem:   { marginBottom: spacing.sm },
+  infoSubLabel:  { fontSize: 13, fontWeight: '700', color: colors.textDark },
+  infoSubDesc:   { fontSize: 12, color: colors.textMid, lineHeight: 16, marginTop: 1 },
+  infoCloseBtn:  { marginTop: spacing.xs, alignSelf: 'flex-end', paddingVertical: spacing.sm, paddingHorizontal: spacing.md },
+  infoCloseBtnText: { fontSize: 14, fontWeight: '800', color: colors.green },
   row:     { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm },
 
   // Course search
@@ -1201,12 +1449,13 @@ const styles = StyleSheet.create({
   courseResultName:{ fontSize: 15, fontWeight: '700', color: colors.textDark },
   courseResultSub: { fontSize: 12, color: colors.textLight, marginTop: 3 },
   courseChip:      { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.green, borderRadius: radius.pill, paddingVertical: 12, paddingHorizontal: spacing.md, marginBottom: spacing.xs, ...shadow.green },
-  courseChipText:  { flex: 1, color: colors.white, fontWeight: '700', fontSize: 14 },
+  courseChipText:  { flex: 1, minWidth: 0, color: colors.white, fontWeight: '700', fontSize: 14 },
   courseChipClear: { paddingLeft: spacing.sm },
   courseChipClearText: { color: 'rgba(255,255,255,0.8)', fontSize: 18, fontWeight: '700' },
 
   // Tee selector
-  teeBtn:           { flex: 1, paddingVertical: 13, borderRadius: radius.sm, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', backgroundColor: colors.white },
+  teeRow:           { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.sm },
+  teeBtn:           { paddingVertical: 13, paddingHorizontal: 16, borderRadius: radius.sm, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white, minWidth: 54, maxWidth: 160 },
   teeBtnText:       { fontWeight: '700', color: colors.textDark, fontSize: 14 },
   teeBtnTextActive: { color: colors.white },
 
@@ -1236,9 +1485,10 @@ const styles = StyleSheet.create({
 
   countBtn:           { flex: 1, paddingVertical: 15, borderRadius: radius.sm, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', backgroundColor: colors.white, ...shadow.sm },
   countBtnActive:     { backgroundColor: colors.green, borderColor: colors.green, ...shadow.green },
-  countBtnLocked:     { opacity: 0.45 },
+  countBtnLocked:     { borderColor: colors.gold, backgroundColor: colors.goldPale },
   countBtnText:       { fontWeight: '800', color: colors.textDark, fontSize: 14 },
   countBtnTextActive: { color: colors.white },
+  countBtnTextLocked: { color: colors.gold },
 
   playerInputRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.sm },
   input:          { backgroundColor: colors.white, borderRadius: radius.sm, borderWidth: 1.5, borderColor: colors.border, padding: spacing.md, fontSize: 16, color: colors.textDark, marginBottom: spacing.sm },
@@ -1256,6 +1506,12 @@ const styles = StyleSheet.create({
   customBeanInput: { fontSize: 15, fontWeight: '700', color: colors.textDark, padding: 0, marginBottom: 2 },
   addCustomBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', padding: spacing.md, marginBottom: spacing.sm, borderRadius: radius.sm, borderWidth: 1.5, borderColor: colors.green, borderStyle: 'dashed', backgroundColor: colors.greenPale },
   addCustomText: { fontSize: 14, fontWeight: '700', color: colors.green },
+
+  beanPrefsCollapsed: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.white, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.md, marginBottom: spacing.sm, ...shadow.sm },
+  beanPrefsSummary:   { flex: 1, fontSize: 13, color: colors.textMid, marginRight: spacing.sm },
+  beanPrefsAdjustLink:{ fontSize: 14, fontWeight: '700', color: colors.green },
+  saveBeanPrefsBtn:   { alignItems: 'center', padding: spacing.sm, marginTop: 4, marginBottom: 4 },
+  saveBeanPrefsText:  { fontSize: 14, fontWeight: '700', color: colors.green },
 
   // Spots
   spotsWrap:    { backgroundColor: colors.white, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.green, padding: spacing.sm, marginBottom: spacing.sm, ...shadow.sm },
@@ -1277,17 +1533,11 @@ const styles = StyleSheet.create({
   formatOptionDesc:      { fontSize: 12, color: colors.textLight, marginTop: 2, lineHeight: 17 },
 
   // Press options
-  pressOptions:     { backgroundColor: colors.white, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.gold, padding: spacing.sm, marginBottom: spacing.sm, ...shadow.sm },
-  pressOption:      { flexDirection: 'row', alignItems: 'flex-start', padding: spacing.sm, gap: spacing.sm },
-  pressRadio:       { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.border, justifyContent: 'center', alignItems: 'center', marginTop: 2, flexShrink: 0 },
-  pressRadioActive: { borderColor: colors.gold },
-  pressRadioDot:    { width: 11, height: 11, borderRadius: 6, backgroundColor: colors.gold },
-  pressOptionLabel: { fontSize: 14, fontWeight: '700', color: colors.textDark },
-  pressOptionDesc:  { fontSize: 12, color: colors.textLight, marginTop: 2, lineHeight: 18 },
 
   trialBadgeWrap:    { alignSelf: 'center', backgroundColor: colors.goldPale, borderRadius: radius.pill, paddingVertical: 7, paddingHorizontal: spacing.md, marginTop: spacing.lg, borderWidth: 1, borderColor: 'rgba(184,134,11,0.25)' },
   trialBadge:        { textAlign: 'center', fontSize: 12.5, fontWeight: '700', color: '#8B6914', letterSpacing: 0.2 },
-  trialExpiredEmoji: { fontSize: 44, textAlign: 'center', marginBottom: spacing.sm },
+  trialExpiredLogoWrap: { width: 60, height: 60, borderRadius: 14, overflow: 'hidden', alignSelf: 'center', marginBottom: spacing.sm },
+  trialExpiredLogo:  { width: 60, height: 60 },
   startBtn:  { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.green, borderRadius: radius.pill, paddingVertical: 21, alignItems: 'center', marginTop: spacing.lg, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.12)', ...shadow.green },
   startText: { color: colors.white, fontWeight: '900', fontSize: 19, letterSpacing: 0.5, textTransform: 'uppercase' },
   startArrow: { color: colors.goldLight, fontWeight: '900', fontSize: 20 },

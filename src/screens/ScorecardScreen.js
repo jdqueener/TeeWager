@@ -4,13 +4,15 @@ import {
   Alert, Platform, Modal, TextInput,
 } from 'react-native';
 import { useGame } from '../context/GameContext';
-import { isParAllowed, getEffectiveValue, beanLabel, getEffectiveBeanValue, netDollarsForPlayer, netDollarsBeansTeams } from '../utils/beans';
-import { canPressTeam, activeLegStatusTeam, teamBestBall } from '../utils/nassau';
+import { isParAllowed, getEffectiveValue, beanLabel, getEffectiveBeanValue, netDollarsForPlayer, netDollarsBeansScramble, beansAtHoleForPlayer, teamAwardedBeansAtHoleForScrambleTeam, TEAM_SCRAMBLE_INDIVIDUAL_BEAN_IDS } from '../utils/beans';
+import { canPressTeam, activeLegStatusTeam, teamBestBall, canPressLeg, activeLegStatus, canPressPair, legStandings } from '../utils/nassau';
 import { teamShortName, teamPlayerNames } from '../utils/teams';
 import { colors, spacing, radius, shadow } from '../utils/theme';
 import ProBanner from '../components/ProBanner';
 import PaywallModal from '../components/PaywallModal';
 import NativeStrokePicker from '../components/NativeStrokePicker';
+import ChipOffCard from '../components/ChipOffCard';
+import CelebrationBurst from '../components/CelebrationBurst';
 
 const CELL_W  = 38;
 const LABEL_W = 70;
@@ -26,7 +28,7 @@ export default function ScorecardScreen() {
     ldCarryoverEnabled = true, kpCarryoverEnabled = true,
     gameMode = 'beans', nassauStake = 5.00,
     nassauPresses = { front: [], back: [], total: [] },
-    nassauTeams = null, nassauTeamFormat = 'match-play',
+    nassauTeams = null, nassauTeamFormat = 'match-play', nassauScoring = 'match',
     beansTeams = null,
   } = state;
 
@@ -44,11 +46,56 @@ export default function ScorecardScreen() {
   const [customPressAmt, setCustomPressAmt] = useState('');
   const [chosenPressAmt, setChosenPressAmt] = useState(null);
   const [roundFinished, setRoundFinished] = useState(false);
+  const [finishPending, setFinishPending] = useState(false);
+  const [chipOffVisible, setChipOffVisible] = useState(false);
+  const [celebrationVisible, setCelebrationVisible] = useState(false);
 
   const hole = currentHole;
   const par  = getHolePar(hole);
   const lastHole = holeCount - 1;
   const isPastHole = hole < progressHole;
+
+  // Nassau has no Skins/Long Drive/KP carryover concept — chip-off only
+  // applies to Beans mode.
+  const needsChipOff = gameMode !== 'nassau' && (ldCarryover > 0 || kpCarryover > 0 || skinsCarryover > 0);
+
+  // finishRound()'s various confirm paths all funnel through setFinishPending
+  // rather than marking the round finished directly, so this runs once per
+  // "finish" attempt, after the last hole's own scoring has been dispatched
+  // and this render has the resulting (possibly still > 0) carryover values.
+  useEffect(() => {
+    if (!finishPending) return;
+    setFinishPending(false);
+    if (needsChipOff) setChipOffVisible(true);
+    else setRoundFinished(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finishPending]);
+
+  // Once every pending carryover has been awarded or voided, needsChipOff
+  // goes false on its own (the reducer resets each type to 0) — finish the
+  // round the moment that happens rather than requiring an extra tap.
+  useEffect(() => {
+    if (chipOffVisible && !needsChipOff) {
+      setChipOffVisible(false);
+      setRoundFinished(true);
+    }
+  }, [chipOffVisible, needsChipOff]);
+
+  useEffect(() => {
+    if (roundFinished) setCelebrationVisible(true);
+  }, [roundFinished]);
+
+  function awardChipOff(type, playerIdx) {
+    if (type === 'ld') dispatch({ type: 'LD_AWARD_WITH_CARRYOVER', playerIdx, holeIdx: lastHole, totalBeans: 1 + ldCarryover });
+    else if (type === 'kp') dispatch({ type: 'KP_AWARD_WITH_CARRYOVER', playerIdx, holeIdx: lastHole, totalBeans: 1 + kpCarryover });
+    else dispatch({ type: 'SKINS_AWARD', playerIdx, holeIdx: lastHole, totalBeans: 1 + skinsCarryover });
+  }
+
+  function voidChipOffCarryovers() {
+    if (ldCarryover > 0) dispatch({ type: 'LD_AWARD_WITH_CARRYOVER', playerIdx: -1, holeIdx: lastHole, totalBeans: 0 });
+    if (kpCarryover > 0) dispatch({ type: 'KP_AWARD_WITH_CARRYOVER', playerIdx: -1, holeIdx: lastHole, totalBeans: 0 });
+    if (skinsCarryover > 0) dispatch({ type: 'SKINS_AWARD', playerIdx: -1, holeIdx: lastHole, totalBeans: 0 });
+  }
 
   // Current effective bean value at this hole
   const currentEffValue = getEffectiveBeanValue(beanValue, hole, pressMode, presses, tenthPressed, tenthPressValue);
@@ -195,9 +242,9 @@ export default function ScorecardScreen() {
   // "Finish Round" resolves the last hole the same way, without advancing.
   function finishRound() {
     if (hole !== lastHole) return;
-    if (checkMissingScores('Finish', () => { proceedAdvanceHole(false); setRoundFinished(true); })) return;
+    if (checkMissingScores('Finish', () => { proceedAdvanceHole(false); setFinishPending(true); })) return;
     proceedAdvanceHole(false);
-    setRoundFinished(true);
+    setFinishPending(true);
   }
 
   function proceedAdvanceHole(advance) {
@@ -207,20 +254,26 @@ export default function ScorecardScreen() {
     const ldEligible = ldBean && isParAllowed(ldBean, par);
     const kpEligible = kpBean && isParAllowed(kpBean, par);
 
-    // In a 2v2 beans scramble, every "row" is a team sharing one score —
+    // In a 2v2 beans scramble, every "group" is a team sharing one score —
     // both teammates hold the identical stroke value, so comparing raw
     // per-player strokes makes a clear team win look like an internal tie
-    // between teammates. Compare by team representative instead.
-    const beansIsTeams = beansTeams?.length === 2;
-    const rowRealIdx = beansIsTeams ? beansTeams.map(team => team[0]) : players.map((_, pi) => pi);
-    const rowLabel   = idx => beansIsTeams
-      ? beansTeams[idx].map(i => players[i]?.split(' ')[0]).join(' & ')
-      : players[rowRealIdx[idx]].split(' ')[0];
+    // between teammates. Compare strokes by group, but bonus beans and
+    // Skins are awarded to whichever real player earned them, so "has
+    // anyone already won" must check every real player, not one rep.
+    const strokeGroups = beansTeams ?? players.map((_, pi) => [pi]);
+    const groupLabel = team => team.map(i => players[i]?.split(' ')[0]).join(' & ');
 
-    const ldWon      = rowRealIdx.some(pi => hasBean(pi, 'longDrive'));
-    const kpWon      = rowRealIdx.some(pi => hasBean(pi, 'kp'));
+    const ldWon      = players.some((_, pi) => hasBean(pi, 'longDrive'));
+    const kpWon      = players.some((_, pi) => hasBean(pi, 'kp'));
 
+    // Rolling a carryover forward only means something if there's a next
+    // hole for it to land on. On the last hole (advance === false, from
+    // finishRound), there isn't one — chip-off is what resolves "this
+    // hole's own slot went unclaimed" now, so incrementing here as well
+    // would double-count: once here, and again when chip-off adds its own
+    // +1 on top of the already-rolled-forward value.
     const doCarryovers = () => {
+      if (!advance) return;
       if (ldCarryoverEnabled && ldEligible && !ldWon) dispatch({ type: 'LD_CARRYOVER', holeIdx: hole });
       if (kpCarryoverEnabled && kpEligible && !kpWon) dispatch({ type: 'KP_CARRYOVER', holeIdx: hole });
     };
@@ -231,21 +284,23 @@ export default function ScorecardScreen() {
       if (advance) dispatch({ type: 'SET_HOLE', hole: hole + 1 });
     };
 
-    const holeStrokes = rowRealIdx.map(pi => getStroke(pi, hole));
-    const allEntered  = holeStrokes.every(s => s > 0);
-    const winnerRow   = rowRealIdx.findIndex(pi => hasBean(pi, 'lowBall'));
+    const groupStrokes = strokeGroups.map(team => getStroke(team[0], hole));
+    const allEntered   = groupStrokes.every(s => s > 0);
+    const winnerGroup  = strokeGroups.findIndex(team => team.some(pi => hasBean(pi, 'lowBall')));
 
     if (!allEntered) {
       // Can't determine a low-score leader without every stroke entered —
       // carry the skins pot forward rather than letting it silently drop,
-      // unless a winner was already manually awarded on this hole.
-      if (winnerRow < 0 && skinsBean) dispatch({ type: 'SKINS_CARRYOVER', holeIdx: hole });
+      // unless a winner was already manually awarded on this hole. Same
+      // "no next hole to carry into" reasoning as doCarryovers() above
+      // applies here when finishing rather than advancing.
+      if (advance && winnerGroup < 0 && skinsBean) dispatch({ type: 'SKINS_CARRYOVER', holeIdx: hole });
       next();
       return;
     }
 
-    const minS     = Math.min(...holeStrokes);
-    const hLeaders = holeStrokes.map(s => s === minS);
+    const minS     = Math.min(...groupStrokes);
+    const hLeaders = groupStrokes.map(s => s === minS);
     const outright = hLeaders.filter(Boolean).length === 1;
 
     const confirm = (title, msg) => {
@@ -253,16 +308,17 @@ export default function ScorecardScreen() {
       if (Platform.OS !== 'web') {
         Alert.alert(title, msg, [
           { text: 'Go Back', style: 'cancel' },
-          { text: confirmLabel, onPress: () => { next(); if (!advance) setRoundFinished(true); } },
+          { text: confirmLabel, onPress: () => { next(); if (!advance) setFinishPending(true); } },
         ]);
       } else {
-        setConflictPrompt({ title, msg, onConfirm: () => { next(); if (!advance) setRoundFinished(true); }, confirmLabel });
+        setConflictPrompt({ title, msg, onConfirm: () => { next(); if (!advance) setFinishPending(true); }, confirmLabel });
       }
     };
 
-    if (winnerRow >= 0 && !hLeaders[winnerRow]) {
-      const leaderName = rowLabel(hLeaders.indexOf(true));
-      const winnerName = rowLabel(winnerRow);
+    if (winnerGroup >= 0 && !hLeaders[winnerGroup]) {
+      const leaderName = groupLabel(strokeGroups[hLeaders.indexOf(true)]);
+      const winnerPi   = strokeGroups[winnerGroup].find(pi => hasBean(pi, 'lowBall'));
+      const winnerName = players[winnerPi].split(' ')[0];
       confirm(
         'Skins Conflict',
         `${winnerName} is awarded Skins but ${leaderName} has the low score (${minS}). ${verb} anyway?`
@@ -270,11 +326,13 @@ export default function ScorecardScreen() {
       return;
     }
 
-    // No skins winner — auto-award outright winner or carry over tie
-    if (winnerRow < 0 && skinsBean) {
+    // No skins winner — auto-award outright winner (to the first real
+    // player in the winning group) or carry over a tie (only if there's a
+    // next hole to carry into — see doCarryovers() above).
+    if (winnerGroup < 0 && skinsBean) {
       if (outright) {
-        dispatch({ type: 'SKINS_AWARD', playerIdx: rowRealIdx[hLeaders.indexOf(true)], holeIdx: hole, totalBeans: 1 + skinsCarryover });
-      } else {
+        dispatch({ type: 'SKINS_AWARD', playerIdx: strokeGroups[hLeaders.indexOf(true)][0], holeIdx: hole, totalBeans: 1 + skinsCarryover });
+      } else if (advance) {
         dispatch({ type: 'SKINS_CARRYOVER', holeIdx: hole });
       }
     }
@@ -359,7 +417,7 @@ export default function ScorecardScreen() {
   function strokeColor(s, p) {
     if (!s) return null;
     const d = s - p;
-    if (d <= -2) return '#B8860B';
+    if (d <= -2) return colors.gold;
     if (d === -1) return colors.green;
     if (d === 1)  return '#E67E22';
     if (d >= 2)   return colors.red;
@@ -376,12 +434,19 @@ export default function ScorecardScreen() {
   // shared entry and match-play's better-of-two-players collapse to the same
   // "lowest entered score" computation, so one function covers both).
   const isGridTeams = gameMode === 'nassau' && !!nassauTeams;
+  // 2v2 beans scramble: both teammates always hold the identical shared
+  // stroke (see SET_TEAM_STROKE), so two rows showing the same score as
+  // four is pure duplication — collapse to one row per team here too.
+  const isBeansGridTeams = gameMode !== 'nassau' && beansTeams?.length === 2;
   const gridRows = isGridTeams
     ? nassauTeams.map((team, ti) => ({ label: teamShortName(ti), pi: ti }))
+    : isBeansGridTeams
+    ? beansTeams.map((team, ti) => ({ label: teamShortName(ti), pi: ti }))
     : players.map((name, pi) => ({ label: name, pi }));
 
   function gridGetStroke(rowIdx, hi) {
     if (isGridTeams) return teamBestBall(strokes, nassauTeams[rowIdx], hi) ?? 0;
+    if (isBeansGridTeams) return getStroke(beansTeams[rowIdx][0], hi);
     return getStroke(rowIdx, hi);
   }
   function sumStrokes(pi, holeArr) {
@@ -391,6 +456,12 @@ export default function ScorecardScreen() {
     return holeArr.reduce((s, hi) => s + getHolePar(hi), 0);
   }
   function getHoleBeans(pi, hi) {
+    if (isBeansGridTeams) {
+      const team = beansTeams[pi];
+      const individualBeans = activeBeans.filter(b => TEAM_SCRAMBLE_INDIVIDUAL_BEAN_IDS.includes(b.id));
+      const individual = team.reduce((s, rp) => s + beansAtHoleForPlayer(rp, hi, scores, individualBeans, firstBonus, players.length), 0);
+      return individual + teamAwardedBeansAtHoleForScrambleTeam(pi, hi, beansTeams, scores, activeBeans, firstBonus);
+    }
     let t = 0;
     activeBeans.forEach(b => {
       if (b.awardToOthers) {
@@ -483,6 +554,7 @@ export default function ScorecardScreen() {
           {gameMode === 'nassau' && (() => {
             const playerIdxs = players.map((_, i) => i);
             const isTeams = !!nassauTeams;
+            const isIndividualMatch = !isTeams && nassauScoring === 'match';
             const [teamA, teamB] = isTeams ? nassauTeams : [[], []];
             // Short "Team A"/"Team B" labels drive the status bar, press
             // buttons, and anywhere else space is tight; full player names
@@ -503,6 +575,23 @@ export default function ScorecardScreen() {
                 const legPresses = nassauPresses[leg.label] || [];
                 return activeLegStatusTeam(strokes, teamA, teamB, leg.range, legPresses, teamNames);
               }
+              if (isIndividualMatch) {
+                const legPresses = nassauPresses[leg.label] || [];
+                if (playerIdxs.length === 2) {
+                  return activeLegStatus(strokes, playerIdxs, leg.range, legPresses, players);
+                }
+                // Round-robin (3-5 players): this narrow column can't fit every
+                // player's line without wrapping badly, so show only the
+                // leader(s) — full per-pair detail lives in "Show matchups" below.
+                const { wins, losses, holesPlayed } = legStandings(strokes, playerIdxs, leg.range);
+                if (holesPlayed === 0) return 'Not started';
+                const net = playerIdxs.map(pi => ({ pi, n: wins[pi] - losses[pi] }));
+                const maxN = Math.max(...net.map(t => t.n));
+                const leaders = net.filter(t => t.n === maxN);
+                if (leaders.length === net.length) return 'All Square';
+                const names = leaders.map(t => players[t.pi].split(' ')[0]).join(' & ');
+                return `${names} +${maxN}`;
+              }
               // Stroke-Play: show each player's running total strokes for this leg —
               // there's no "up/down" match-play status, just who's ahead on strokes.
               const totals = playerIdxs.map(pi => {
@@ -511,10 +600,17 @@ export default function ScorecardScreen() {
               });
               if (totals.every(t => t.entered === 0)) return 'Not started';
               const sorted = [...totals].sort((a, b) => a.sum - b.sum);
+              if (playerIdxs.length > 2) {
+                // Same narrow-column problem as match play — leader(s) only.
+                const minSum = sorted[0].sum;
+                const leaders = sorted.filter(t => t.sum === minSum);
+                const names = leaders.map(t => players[t.pi].split(' ')[0]).join(' & ');
+                return leaders.length === sorted.length ? 'All Tied' : `${names} ${minSum}`;
+              }
               return sorted.map(t => `${players[t.pi].split(' ')[0]} ${t.sum}`).join(' · ');
             }
-            // Pressable items: teams only — Stroke-Play has no press (a stroke total
-            // has no natural "2 down" trigger to press off of).
+            // Pressable items: teams and individual Match Play only —
+            // Stroke-Play has no press (a stroke total has no natural "2 down" trigger).
             const pressableItems = [];
             if (isTeams) {
               for (const leg of legs) {
@@ -522,6 +618,26 @@ export default function ScorecardScreen() {
                 const legPresses = nassauPresses[leg.label] || [];
                 if (canPressTeam(strokes, teamA, teamB, leg.range, legPresses, hole)) {
                   pressableItems.push({ leg: leg.label, label: `Press ${leg.title}`, dispatchPlayers: null });
+                }
+              }
+            } else if (isIndividualMatch) {
+              for (const leg of legs) {
+                if (!leg.range.includes(hole)) continue;
+                const legPresses = nassauPresses[leg.label] || [];
+                if (playerIdxs.length === 2) {
+                  if (canPressLeg(strokes, playerIdxs, leg.range, legPresses, hole)) {
+                    pressableItems.push({ leg: leg.label, label: `Press ${leg.title}`, dispatchPlayers: null });
+                  }
+                } else {
+                  for (let i = 0; i < playerIdxs.length; i++) {
+                    for (let j = i + 1; j < playerIdxs.length; j++) {
+                      const a = playerIdxs[i], b = playerIdxs[j];
+                      if (canPressPair(strokes, a, b, leg.range, legPresses, hole)) {
+                        const names = `${players[a].split(' ')[0]} vs ${players[b].split(' ')[0]}`;
+                        pressableItems.push({ leg: leg.label, label: `Press ${leg.title} (${names})`, dispatchPlayers: [a, b] });
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -544,11 +660,16 @@ export default function ScorecardScreen() {
                         <Text style={styles.nassauLegTitle}>
                           {leg.title}{legPresses.length > 0 ? ` · P${legPresses.length}` : ''}
                         </Text>
-                        <Text style={styles.nassauLegStatus} numberOfLines={1}>{statusLine(leg)}</Text>
+                        <Text style={styles.nassauLegStatus} numberOfLines={2}>{statusLine(leg)}</Text>
                       </View>
                     );
                   })}
                 </View>
+                {/* The full bet-by-bet ledger (tabs, presses, per-pair detail)
+                    lives on the Breakdown tab now — it was crowding out the
+                    stroke-entry controls below whenever expanded here.
+                    Scorecard keeps only what's needed live: the leg status
+                    line above, and the press button below. */}
                 {pressableItems.length > 0 && (
                   <View style={styles.nassauPressBar}>
                     <Text style={styles.nassauPressBarLabel}>🤝 Press available:</Text>
@@ -571,6 +692,22 @@ export default function ScorecardScreen() {
             );
           })()}
 
+          {/* Beans mode press — only ever enabled for individual (non-team,
+              non-scramble) rounds (see SetupScreen's Press toggle), so
+              pressMode is already null here otherwise. */}
+          {showPressBtn && (
+            <View style={styles.nassauPressBar}>
+              <Text style={styles.nassauPressBarLabel}>🤝 Press available:</Text>
+              <TouchableOpacity style={styles.nassauPressBtn} onPress={handlePress} activeOpacity={0.75}>
+                <Text style={styles.nassauPressBtnText}>
+                  {pressMode === 'tenth' ? 'Press — Back 9'
+                    : pressMode === 'perHole' ? (holePresses[hole] ? 'Edit hole press' : 'Press this hole')
+                    : 'Press'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
           {/* 2v2 beans scramble: who's on each team, shown once here — everywhere
               else (totals bar, bean cards) just says "Team A"/"Team B". */}
           {gameMode !== 'nassau' && beansTeams?.length === 2 && (
@@ -584,11 +721,14 @@ export default function ScorecardScreen() {
               those screens show. */}
           {gameMode !== 'nassau' && (() => {
             const isBeansScrambleTeams = beansTeams?.length === 2;
-            const teamNet = isBeansScrambleTeams
-              ? netDollarsBeansTeams(beansTeams, players, scores, activeBeans, firstBonus, beanValue)
+            // Individually-earned beans (Long Drive, KP, etc.) can differ
+            // between teammates, so each real player gets their own dollar
+            // figure here — not one shared team number — even in 2v2.
+            const scrambleNet = isBeansScrambleTeams
+              ? netDollarsBeansScramble(beansTeams, scores, activeBeans, firstBonus, beanValue)
               : null;
             const rows = isBeansScrambleTeams
-              ? beansTeams.map((team, ti) => ({ pi: team[0], label: teamShortName(ti), net: teamNet[ti] }))
+              ? players.map((name, pi) => ({ pi, label: name.split(' ')[0], net: scrambleNet[pi] }))
               : players.map((name, pi) => ({
                   pi, label: name.split(' ')[0],
                   net: netDollarsForPlayer(pi, players, scores, activeBeans, firstBonus, beanValue, pressMode, presses, tenthPressed, tenthPressValue, holePresses, holeCount),
@@ -729,28 +869,34 @@ export default function ScorecardScreen() {
               </View>
             </View>
 
-            {/* Bean cards — in 2v2 team scramble, beans are awarded to the winning
-                TEAM: each "row" is a team, credited to that team's representative
-                player (beansTeams[i][0]); the other member's own bean count stays 0
-                and is folded back in at settlement (see SettleUpScreen). */}
+            {/* Bean cards — strokes may be shared in scramble modes. Beans
+                independent of the shared score (someone's specific drive,
+                putt, etc.) are still earned by one real player. In a 2v2
+                team scramble, beans derived from the shared stroke (Skins,
+                Birdie, Eagle, Sandy Birdie/Par, 2-Tree Par, 3-/4-Putt) have
+                no single real player to credit, so those award to the team
+                instead — see TEAM_SCRAMBLE_INDIVIDUAL_BEAN_IDS. */}
             {(() => {
+              const individualRows = players.map((name, pi) => ({ label: name.split(' ')[0], rep: pi }));
               const beansIsTeams = beansTeams?.length === 2;
-              const beanRows = beansIsTeams
-                ? beansTeams.map((team, ti) => ({ label: teamShortName(ti), rep: team[0] }))
-                : beansTeams
-                ? beansTeams.map(team => ({ label: team.map(i => players[i]?.split(' ')[0]).join(' & '), rep: team[0] }))
-                : players.map((name, pi) => ({ label: name.split(' ')[0], rep: pi }));
-              const beanPlayerLabels = beanRows.map(r => r.label);
-              const realIdx = pi => beanRows[pi].rep;
+              const teamRows = beansIsTeams ? beansTeams.map((team, ti) => ({ label: teamShortName(ti), rep: team[0] })) : null;
+              const rowsForBean = bean => (beansIsTeams && !TEAM_SCRAMBLE_INDIVIDUAL_BEAN_IDS.includes(bean.id)) ? teamRows : individualRows;
 
               return (<>
             {visibleBeans.map(bean => {
+              const beanRows = rowsForBean(bean);
+              const beanPlayerLabels = beanRows.map(r => r.label);
+              const realIdx = pi => beanRows[pi].rep;
+
               if (bean.id === 'lowBall') {
-                // Auto-detect low scorer from strokes
+                // Auto-detect low scorer from strokes — beanRows is already
+                // grouped by team when Skins is team-awarded, so two tied
+                // teammates correctly register as one shared stroke, not an
+                // internal tie.
                 const holeStrokes = beanRows.map(r => getStroke(r.rep, hole));
                 const entered = holeStrokes.filter(s => s > 0);
                 const minS = entered.length > 0 ? Math.min(...entered) : null;
-                const leaders = minS != null ? beanRows.map((r, pi) => holeStrokes[pi] === minS && holeStrokes[pi] > 0) : beanRows.map(() => false);
+                const leaders = minS != null ? holeStrokes.map(s => s === minS && s > 0) : holeStrokes.map(() => false);
                 const outright = leaders.filter(Boolean).length === 1;
                 return (
                   <LowBallCard
@@ -797,7 +943,7 @@ export default function ScorecardScreen() {
                   <BeanCard
                     key={bean.id}
                     bean={bean}
-                    players={beanPlayerLabels}
+                    players={rowsForBean(bean).map(r => r.label)}
                     hasBean={() => false}
                     onToggle={() => {}}
                     pro={pro}
@@ -845,7 +991,12 @@ export default function ScorecardScreen() {
               const totP  = sumPar(playedHoles);
               const diff  = tot > 0 ? tot - totP : null;
               const earned = holes.reduce((s, hi) => s + getHoleBeans(pi, hi), 0);
-              const beans  = earned + (state.spots?.[pi] || 0);
+              // `spots` (bean handicap) is indexed by real player — a team
+              // row's `pi` is a team index here, so sum both members' spots.
+              const spotTotal = isBeansGridTeams
+                ? beansTeams[pi].reduce((s, rp) => s + (state.spots?.[rp] || 0), 0)
+                : (state.spots?.[pi] || 0);
+              const beans  = earned + spotTotal;
               return (
                 <View key={pi} style={styles.totalRow}>
                   <View style={styles.totalNameWrap}>
@@ -853,18 +1004,21 @@ export default function ScorecardScreen() {
                     {isGridTeams && (
                       <Text style={styles.totalNameSub} numberOfLines={1}>{teamPlayerNames(players, nassauTeams[pi])}</Text>
                     )}
+                    {isBeansGridTeams && (
+                      <Text style={styles.totalNameSub} numberOfLines={1}>{teamPlayerNames(players, beansTeams[pi])}</Text>
+                    )}
                   </View>
                   {back.length > 0 && (
                     <>
-                      <Text style={styles.totalSplit}>{outS || '-'}</Text>
-                      <Text style={styles.totalSplit}>{inS || '-'}</Text>
+                      <Text style={styles.totalSplit} numberOfLines={1}>{outS || '-'}</Text>
+                      <Text style={styles.totalSplit} numberOfLines={1}>{inS || '-'}</Text>
                     </>
                   )}
-                  <Text style={styles.totalScore}>{tot || '-'}</Text>
+                  <Text style={styles.totalScore} numberOfLines={1}>{tot || '-'}</Text>
                   <Text style={[styles.totalDiff,
                     diff != null && diff < 0 && { color: colors.green },
                     diff != null && diff > 0 && { color: colors.red },
-                  ]}>
+                  ]} numberOfLines={1}>
                     {diff == null ? '' : diff === 0 ? 'E' : diff > 0 ? `+${diff}` : `${diff}`}
                   </Text>
                   {gameMode !== 'nassau' && (
@@ -1032,6 +1186,28 @@ export default function ScorecardScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Chip-Off — raised right after "Finish Round" so carryovers get
+          resolved before the round is considered done, not after, at Settle
+          Up. Back button/void link both count as an explicit "skip" choice
+          rather than silently dismissing with the carryover unresolved. */}
+      <Modal visible={chipOffVisible} transparent animationType="fade" onRequestClose={voidChipOffCarryovers}>
+        <View style={styles.confirmOverlay}>
+          <ScrollView contentContainerStyle={styles.chipOffModalWrap} style={styles.chipOffModalScroll}>
+            <Text style={styles.chipOffModalTitle}>Resolve carryovers before finishing</Text>
+            <ChipOffCard
+              ldCarryover={ldCarryover}
+              kpCarryover={kpCarryover}
+              skinsCarryover={skinsCarryover}
+              players={players}
+              onAward={awardChipOff}
+              onVoid={voidChipOffCarryovers}
+            />
+          </ScrollView>
+        </View>
+      </Modal>
+
+      <CelebrationBurst visible={celebrationVisible} onDone={() => setCelebrationVisible(false)} />
     </View>
   );
 }
@@ -1067,7 +1243,7 @@ function PressAmountPicker({ beanValue, currentValue, chosen, custom, onChoose, 
 // ── Stroke dropdown (web only) ────────────────────────────────────────────
 function StrokePicker({ value, par, onChange }) {
   const d   = value ? value - par : null;
-  const bg  = d == null ? null : d <= -2 ? '#B8860B' : d === -1 ? '#2d6a4f' : d === 1 ? '#E67E22' : d >= 2 ? '#c0392b' : null;
+  const bg  = d == null ? null : d <= -2 ? colors.gold : d === -1 ? '#2d6a4f' : d === 1 ? '#E67E22' : d >= 2 ? colors.red : null;
   const fg  = bg ? '#ffffff' : '#1a1a1a';
   const bdr = bg ? bg : '#cccccc';
 
@@ -1390,7 +1566,7 @@ const styles = StyleSheet.create({
   nassauLegStatus:    { fontSize: 12, fontWeight: '700', color: colors.white, textAlign: 'center' },
   nassauHoleLabel:    { fontSize: 13, fontWeight: '700', color: colors.textMid, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: spacing.sm },
   nassauStrokeRow:    { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.white, borderRadius: radius.md, borderWidth: 0.5, borderColor: colors.border, padding: spacing.md, marginBottom: spacing.sm },
-  nassauPlayerName:   { flex: 1, fontSize: 16, fontWeight: '700', color: colors.textDark },
+  nassauPlayerName:   { flex: 1, minWidth: 0, fontSize: 16, fontWeight: '700', color: colors.textDark },
   nassauRelPar:       { fontSize: 14, fontWeight: '700', color: colors.textMid, minWidth: 28, textAlign: 'right', marginLeft: spacing.sm },
   nassauStakeNote:    { fontSize: 12, color: colors.textLight, textAlign: 'center', marginTop: spacing.md },
   nassauPressBar:     { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs, backgroundColor: colors.green, paddingVertical: spacing.xs, paddingHorizontal: spacing.md },
@@ -1423,12 +1599,12 @@ const styles = StyleSheet.create({
   totalsCard:         { backgroundColor: colors.white, borderRadius: radius.md, padding: spacing.md, ...shadow.sm },
   totalsSectionLabel: { fontSize: 12, fontWeight: '800', color: colors.textMid, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: spacing.sm },
   totalRow:           { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 0.5, borderBottomColor: colors.border },
-  totalNameWrap:      { flex: 1 },
+  totalNameWrap:      { flex: 1, minWidth: 0 },
   totalName2:         { fontSize: 14, fontWeight: '700', color: colors.textDark },
   totalNameSub:       { fontSize: 11, color: colors.textMid, marginTop: 1 },
-  totalSplit:         { fontSize: 13, color: colors.textMid, width: 32, textAlign: 'center' },
-  totalScore:         { fontSize: 18, fontWeight: '900', color: colors.textDark, width: 40, textAlign: 'center' },
-  totalDiff:          { fontSize: 13, fontWeight: '700', color: colors.textMid, width: 36, textAlign: 'center' },
+  totalSplit:         { fontSize: 13, color: colors.textMid, width: 36, textAlign: 'center' },
+  totalScore:         { fontSize: 18, fontWeight: '900', color: colors.textDark, width: 48, textAlign: 'center' },
+  totalDiff:          { fontSize: 13, fontWeight: '700', color: colors.textMid, width: 42, textAlign: 'center' },
   totalBeans:         { fontSize: 13, fontWeight: '700', color: colors.green, width: 60, textAlign: 'right' },
 
   // Press bar
@@ -1467,6 +1643,9 @@ const styles = StyleSheet.create({
   // Conflict confirm modal
   confirmOverlay:      { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: spacing.xl },
   confirmCard:         { backgroundColor: colors.white, borderRadius: radius.md, padding: spacing.lg, width: '100%', maxWidth: 360 },
+  chipOffModalScroll:  { width: '100%', maxWidth: 400 },
+  chipOffModalWrap:    { flexGrow: 1, justifyContent: 'center' },
+  chipOffModalTitle:   { fontSize: 18, fontWeight: '800', color: colors.white, textAlign: 'center', marginBottom: spacing.sm },
   confirmTitle:        { fontSize: 17, fontWeight: '800', color: colors.textDark, marginBottom: spacing.xs },
   confirmMsg:          { fontSize: 14, color: colors.textMid, marginBottom: spacing.lg, lineHeight: 20 },
   confirmAdvance:      { backgroundColor: colors.red, borderRadius: radius.pill, paddingVertical: 13, alignItems: 'center', marginBottom: spacing.sm },

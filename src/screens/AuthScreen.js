@@ -1,15 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, StyleSheet,
+  View, Text, TextInput, TouchableOpacity, StyleSheet, Image,
   KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator,
-  StatusBar, Linking, SafeAreaView,
+  StatusBar, Linking, SafeAreaView, Alert,
 } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../utils/supabase';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { colors, spacing, radius } from '../utils/theme';
 import { setPro as storePro } from '../utils/storage';
-import { grantPro } from '../utils/pro';
+import { purchaseProduct, restorePro as restoreProPurchase } from '../utils/purchases';
 
 // Web-only Stripe links — native purchases go through RevenueCat/StoreKit
 // (see nativePurchase below), required for App Store guideline 3.1.1.
@@ -17,21 +17,18 @@ const STRIPE_ANNUAL   = 'https://buy.stripe.com/8x24gsh0H4OqbyZbhU3AY01';
 const STRIPE_MONTHLY  = 'https://buy.stripe.com/6oU14g4dV94G8mNeu63AY00';
 const STRIPE_LIFETIME = 'https://buy.stripe.com/5kQ00cbGn6WyeLb1Hk3AY02';
 
-const PRODUCT_MONTHLY  = 'io.teewager.app.pro.monthly';
-const PRODUCT_ANNUAL   = 'io.teewager.app.pro.annual';
-const PRODUCT_LIFETIME = 'io.teewager.app.pro.lifetime';
+const HERO_AUTH_RATIO = 1468 / 1071;
+
+// RevenueCat Package identifiers (stable across iOS/Android) — see
+// purchaseProduct in utils/purchases.js for why these aren't store product ids.
+const PRODUCT_MONTHLY  = '$rc_monthly';
+const PRODUCT_ANNUAL   = '$rc_annual';
+const PRODUCT_LIFETIME = '$rc_lifetime';
 
 async function nativePurchase(productId, onDone) {
   try {
-    const Purchases = (await import('react-native-purchases')).default;
-    const offerings = await Purchases.getOfferings();
-    const all = offerings.current?.availablePackages ?? [];
-    const pkg = all.find(p => p.product.identifier === productId);
-    if (!pkg) throw new Error('Product not found');
-    const { customerInfo } = await Purchases.purchasePackage(pkg);
+    const customerInfo = await purchaseProduct(productId);
     if (customerInfo.entitlements.active['pro']) {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) await grantPro(session.user.id);
       await storePro(true);
       onDone(true);
     }
@@ -212,7 +209,7 @@ function ResetScreen({ onDone }) {
 }
 
 // ─── Step 1: Auth form ────────────────────────────────────────────────────────
-function AuthForm({ onSkip, initialMode, onSignedUp, onForgot }) {
+function AuthForm({ onSkip, initialMode, onSignedUp, onForgot, hideGuestLink }) {
   const { signUp, signIn, signInWithGoogle, signInWithApple } = useAuth();
   const [mode, setMode] = useState(initialMode === 'signup' ? 'signup' : 'signin');
   const [fullName, setFullName]         = useState('');
@@ -222,8 +219,24 @@ function AuthForm({ onSkip, initialMode, onSignedUp, onForgot }) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setBusy_error]          = useState('');
   const [busy, setBusy]                 = useState(false);
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
+  const [heroWidth, setHeroWidth]       = useState(0);
 
   const isSignUp = mode === 'signup';
+
+  // Gates every account-creation path (email, Google, Apple) — sign-in is unaffected.
+  // Uses a native Alert (not just the inline error text) so the Apple/Google
+  // buttons — which sit below the checkbox, out of view if someone taps them
+  // right away — can't silently fail with an easy-to-miss message.
+  function checkAgeGate() {
+    if (isSignUp && !ageConfirmed) {
+      const msg = 'Please check the box confirming you are 18 years of age or older before continuing.';
+      setBusy_error(msg);
+      Alert.alert('Confirm your age', msg);
+      return false;
+    }
+    return true;
+  }
 
   async function submit() {
     setBusy_error('');
@@ -231,6 +244,7 @@ function AuthForm({ onSkip, initialMode, onSignedUp, onForgot }) {
     if (isSignUp && !fullName.trim()) { setBusy_error('Enter your name.'); return; }
     if (isSignUp && !scoringName.trim()) { setBusy_error('Enter a scoring name.'); return; }
     if (password.length < 6)          { setBusy_error('Password must be at least 6 characters.'); return; }
+    if (!checkAgeGate()) return;
     setBusy(true);
     try {
       if (isSignUp) {
@@ -250,10 +264,18 @@ function AuthForm({ onSkip, initialMode, onSignedUp, onForgot }) {
   return (
     <View style={styles.root}>
       <StatusBar barStyle="light-content" />
-      <View style={styles.hero}>
-        <Text style={styles.heroEmoji}>⛳</Text>
-        <Text style={styles.heroTitle}>TeeWager</Text>
-        <Text style={styles.heroSub}>Friendly wagers. Every round.</Text>
+      {/* maxWidth caps the measured width on a wide desktop browser window —
+          without it, heroWidth (and the height derived from it) grows
+          unbounded, pushing the actual sign-in form below the fold with no
+          way to scroll back up to it. */}
+      <View style={styles.heroWrap} onLayout={e => setHeroWidth(e.nativeEvent.layout.width)}>
+        {heroWidth > 0 && (
+          <Image
+            source={require('../../assets/hero-auth.webp')}
+            style={[styles.heroImage, { width: heroWidth, height: heroWidth / HERO_AUTH_RATIO }]}
+            resizeMode="cover"
+          />
+        )}
       </View>
 
       <KeyboardAvoidingView style={styles.cardWrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -307,6 +329,24 @@ function AuthForm({ onSkip, initialMode, onSignedUp, onForgot }) {
             </TouchableOpacity>
           )}
 
+          {isSignUp && (
+            <View style={styles.ageGateRow}>
+              <TouchableOpacity
+                style={[styles.ageGateCheckbox, ageConfirmed && styles.ageGateCheckboxChecked]}
+                onPress={() => setAgeConfirmed(v => !v)}
+                activeOpacity={0.7}
+              >
+                {ageConfirmed && <Text style={styles.ageGateCheckmark}>✓</Text>}
+              </TouchableOpacity>
+              <Text style={styles.ageGateText}>
+                I confirm I am 18 years of age or older and agree to the{' '}
+                <Text style={styles.termsLink} onPress={() => Linking.openURL('https://teewager.io/terms')}>Terms of Service</Text>
+                {' '}and{' '}
+                <Text style={styles.termsLink} onPress={() => Linking.openURL('https://teewager.io/privacy')}>Privacy Policy</Text>.
+              </Text>
+            </View>
+          )}
+
           {!!error && (
             <View style={styles.errorWrap}>
               <Text style={styles.errorText}>⚠️ {error}</Text>
@@ -323,7 +363,7 @@ function AuthForm({ onSkip, initialMode, onSignedUp, onForgot }) {
             <View style={styles.dividerLine} />
           </View>
 
-          <TouchableOpacity style={styles.googleBtn} onPress={signInWithGoogle} activeOpacity={0.85}>
+          <TouchableOpacity style={styles.googleBtn} onPress={() => { if (checkAgeGate()) signInWithGoogle(); }} activeOpacity={0.85}>
             <Text style={styles.googleBtnIcon}>G</Text>
             <Text style={styles.googleBtnText}>Continue with Google</Text>
           </TouchableOpacity>
@@ -335,30 +375,26 @@ function AuthForm({ onSkip, initialMode, onSignedUp, onForgot }) {
               cornerRadius={radius.pill}
               style={{ width: '100%', height: 50, marginTop: spacing.sm }}
               onPress={async () => {
-                try { await signInWithApple(); } catch (e) {
+                if (!checkAgeGate()) return;
+                try {
+                  await signInWithApple();
+                } catch (e) {
                   if (e?.code !== 'ERR_REQUEST_CANCELED') setBusy_error(e.message || 'Apple sign-in failed.');
                 }
               }}
             />
           ) : (
-            <TouchableOpacity style={styles.appleBtn} onPress={signInWithApple} activeOpacity={0.85}>
+            <TouchableOpacity style={styles.appleBtn} onPress={() => { if (checkAgeGate()) signInWithApple(); }} activeOpacity={0.85}>
               <Text style={styles.appleBtnIcon}></Text>
               <Text style={styles.appleBtnText}>Continue with Apple</Text>
             </TouchableOpacity>
           )}
 
-          {isSignUp && (
-            <Text style={styles.terms}>
-              By creating an account you agree to our{' '}
-              <Text style={styles.termsLink} onPress={() => Linking.openURL('https://teewager.io/terms')}>Terms of Service</Text>
-              {' '}and{' '}
-              <Text style={styles.termsLink} onPress={() => Linking.openURL('https://teewager.io/privacy')}>Privacy Policy</Text>.
-            </Text>
+          {!hideGuestLink && (
+            <TouchableOpacity onPress={() => onSkip(true)} style={styles.guestLink} activeOpacity={0.7}>
+              <Text style={styles.guestLinkText}>Continue as Guest</Text>
+            </TouchableOpacity>
           )}
-
-          <TouchableOpacity onPress={() => onSkip(true)} style={styles.guestLink} activeOpacity={0.7}>
-            <Text style={styles.guestLinkText}>Continue as Guest</Text>
-          </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
@@ -366,8 +402,8 @@ function AuthForm({ onSkip, initialMode, onSignedUp, onForgot }) {
 }
 
 // ─── Step 2: Plan picker ──────────────────────────────────────────────────────
-function PlanPicker({ onSelectFree, onSelectPro, onSelectAnnual, onSelectLifetime, busy }) {
-  const anyBusy = !!busy;
+function PlanPicker({ onSelectFree, onSelectPro, onSelectAnnual, onSelectLifetime, busy, onRestore, restoreStatus }) {
+  const anyBusy = !!busy || restoreStatus === 'loading';
   return (
     <View style={styles.root}>
       <StatusBar barStyle="light-content" />
@@ -436,6 +472,18 @@ function PlanPicker({ onSelectFree, onSelectPro, onSelectAnnual, onSelectLifetim
           </View>
         </TouchableOpacity>
 
+        {Platform.OS !== 'web' && (
+          <TouchableOpacity onPress={onRestore} style={styles.restoreBtn} disabled={anyBusy}>
+            {restoreStatus === 'loading'
+              ? <ActivityIndicator color={colors.textMid} />
+              : restoreStatus === 'success'
+              ? <Text style={styles.successText}>✓ Pro restored!</Text>
+              : restoreStatus === 'none'
+              ? <Text style={styles.restoreText}>No purchase found</Text>
+              : <Text style={styles.restoreText}>Restore purchase</Text>}
+          </TouchableOpacity>
+        )}
+
         <Text style={styles.planFootnote}>
           {Platform.OS === 'web' ? 'Pro subscriptions billed through Stripe. Cancel anytime.' : 'Pro subscriptions billed through the App Store. Cancel anytime.'}
         </Text>
@@ -451,7 +499,13 @@ function WelcomeScreen({ plan, onDone, onUpgradeAnnual, upgrading }) {
     <View style={styles.root}>
       <StatusBar barStyle="light-content" />
       <View style={[styles.hero, { paddingBottom: 20 }]}>
-        <Text style={styles.heroEmoji}>{isPro ? '🏆' : '⛳'}</Text>
+        {isPro
+          ? <Text style={styles.heroEmoji}>🏆</Text>
+          : (
+            <View style={styles.heroLogoWrap}>
+              <Image source={require('../../assets/icon.png')} style={styles.heroLogo} resizeMode="cover" />
+            </View>
+          )}
         <Text style={styles.heroTitle}>{isPro ? 'Welcome, Pro!' : 'Welcome!'}</Text>
         <Text style={styles.heroSub}>{isPro ? 'All features unlocked.' : "You're on the free plan."}</Text>
       </View>
@@ -477,7 +531,7 @@ function WelcomeScreen({ plan, onDone, onUpgradeAnnual, upgrading }) {
           <View style={styles.upgradeNudge}>
             <Text style={styles.upgradeNudgeTitle}>Want more?</Text>
             <Text style={styles.upgradeNudgeBody}>
-              Upgrade to Pro for a 5th player, exclusive bean types, and unlimited history — just $29.90/year.
+              Upgrade to Pro for a 5th player, exclusive bean types, and unlimited history — just $49.90/year.
             </Text>
             <TouchableOpacity
               style={styles.upgradeNudgeBtn}
@@ -503,10 +557,11 @@ function WelcomeScreen({ plan, onDone, onUpgradeAnnual, upgrading }) {
 }
 
 // ─── Main export ──────────────────────────────────────────────────────────────
-export default function AuthScreen({ onSkip, initialMode }) {
-  const [step, setStep] = useState('auth'); // 'auth' | 'forgot' | 'reset' | 'plan' | 'welcome'
+export default function AuthScreen({ onSkip, initialMode, bypassPlanPicker, hideGuestLink, forceStep }) {
+  const [step, setStep] = useState(forceStep || 'auth'); // 'auth' | 'forgot' | 'reset' | 'plan' | 'welcome'
   const [plan, setPlan] = useState('free');
   const [purchasing, setPurchasing] = useState(null);
+  const [restoreStatus, setRestoreStatus] = useState('');
 
   // Detect password-reset redirect (?mode=reset in URL)
   useEffect(() => {
@@ -521,10 +576,17 @@ export default function AuthScreen({ onSkip, initialMode }) {
     }
   }, []);
 
-  function selectPlan(productId, stripeUrl) {
+  async function selectPlan(productId, stripeUrl) {
     if (Platform.OS === 'web') {
+      // client_reference_id lets the Stripe webhook (stripe-webhook edge
+      // function) know which Supabase user to grant Pro to once payment
+      // completes — without it there's no way to link the payment back here.
+      const { data: { session } } = await supabase.auth.getSession();
+      const url = session?.user
+        ? `${stripeUrl}?client_reference_id=${session.user.id}`
+        : stripeUrl;
       setPlan('pro');
-      Linking.openURL(stripeUrl);
+      Linking.openURL(url);
       setStep('welcome');
       return;
     }
@@ -548,11 +610,41 @@ export default function AuthScreen({ onSkip, initialMode }) {
     setStep('welcome');
   }
 
+  async function handleRestore() {
+    if (Platform.OS === 'web') return;
+    try {
+      setRestoreStatus('loading');
+      const customerInfo = await restoreProPurchase();
+      if (customerInfo.entitlements.active['pro']) {
+        await storePro(true);
+        setRestoreStatus('success');
+        setTimeout(() => { setPlan('pro'); setStep('welcome'); setRestoreStatus(''); }, 800);
+      } else {
+        setRestoreStatus('none');
+        setTimeout(() => setRestoreStatus(''), 2000);
+      }
+    } catch (e) {
+      console.warn('Restore error', e);
+      setRestoreStatus('');
+      Alert.alert('Restore Failed', e.message || 'Something went wrong restoring your purchase. Please try again.');
+    }
+  }
+
   if (step === 'forgot') return <ForgotScreen onBack={() => setStep('auth')} />;
   if (step === 'reset')  return <ResetScreen onDone={onSkip} />;
 
   if (step === 'plan') {
-    return <PlanPicker onSelectFree={handleSelectFree} onSelectPro={handleSelectMonthly} onSelectAnnual={handleSelectAnnual} onSelectLifetime={handleSelectLifetime} busy={purchasing} />;
+    return (
+      <PlanPicker
+        onSelectFree={handleSelectFree}
+        onSelectPro={handleSelectMonthly}
+        onSelectAnnual={handleSelectAnnual}
+        onSelectLifetime={handleSelectLifetime}
+        busy={purchasing}
+        onRestore={handleRestore}
+        restoreStatus={restoreStatus}
+      />
+    );
   }
 
   if (step === 'welcome') {
@@ -577,8 +669,9 @@ export default function AuthScreen({ onSkip, initialMode }) {
     <AuthForm
       onSkip={onSkip}
       initialMode={initialMode}
-      onSignedUp={() => setStep('plan')}
+      onSignedUp={bypassPlanPicker ? onSkip : () => setStep('plan')}
       onForgot={() => setStep('forgot')}
+      hideGuestLink={hideGuestLink}
     />
   );
 }
@@ -586,11 +679,15 @@ export default function AuthScreen({ onSkip, initialMode }) {
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   root:     { flex: 1, backgroundColor: colors.green },
+  heroWrap: { width: '100%', maxWidth: 480, alignSelf: 'center' },
 
   hero:     { alignItems: 'center', paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) + 24 : 70, paddingBottom: 32, paddingHorizontal: spacing.xl },
   heroEmoji:{ fontSize: 52, marginBottom: spacing.sm },
+  heroLogoWrap: { width: 68, height: 68, borderRadius: 15, overflow: 'hidden', marginBottom: spacing.sm },
+  heroLogo: { width: 68, height: 68 },
   heroTitle:{ fontSize: 36, fontWeight: '900', color: colors.white, letterSpacing: -0.5 },
   heroSub:  { fontSize: 15, color: 'rgba(255,255,255,0.7)', marginTop: spacing.xs },
+  heroImage:{ width: '100%' },
 
   cardWrap: { flex: 1 },
   card:     { backgroundColor: colors.white, padding: spacing.lg, paddingBottom: 44 },
@@ -626,6 +723,12 @@ const styles = StyleSheet.create({
 
   terms:     { fontSize: 11, color: colors.textLight, textAlign: 'center', marginTop: spacing.md, lineHeight: 16 },
   termsLink: { color: colors.green, fontWeight: '700', textDecorationLine: 'underline' },
+
+  ageGateRow:           { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, marginTop: spacing.sm, marginBottom: spacing.xs },
+  ageGateCheckbox:      { width: 20, height: 20, borderRadius: 4, borderWidth: 1.5, borderColor: colors.textLight, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  ageGateCheckboxChecked:{ backgroundColor: colors.green, borderColor: colors.green },
+  ageGateCheckmark:     { color: colors.white, fontSize: 13, fontWeight: '900' },
+  ageGateText:          { flex: 1, fontSize: 12, color: colors.textLight, lineHeight: 17 },
 
   forgotLink:     { alignSelf: 'flex-end', marginBottom: spacing.xs, marginTop: -spacing.xs },
   forgotLinkText: { fontSize: 13, color: colors.green, fontWeight: '600' },
@@ -677,6 +780,8 @@ const styles = StyleSheet.create({
   planDesc:     { fontSize: 13, color: 'rgba(255,255,255,0.85)', lineHeight: 19, marginBottom: spacing.xs },
   planPer:      { fontSize: 13, fontWeight: '400' },
   planFootnote: { fontSize: 11, color: colors.textLight, textAlign: 'center', marginTop: spacing.sm, lineHeight: 16 },
+  restoreBtn:   { alignItems: 'center', marginTop: spacing.md },
+  restoreText:  { color: colors.textMid, fontSize: 14, textDecorationLine: 'underline' },
 
   // Welcome nudge
   upgradeNudge:      { backgroundColor: '#FFF9E6', borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.gold, padding: spacing.md, marginTop: spacing.lg, marginBottom: spacing.md },

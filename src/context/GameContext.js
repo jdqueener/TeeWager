@@ -1,8 +1,10 @@
 import React, { createContext, useContext, useEffect, useReducer, useRef, useState } from 'react';
-import { BEAN_DEFS, DEFAULT_PARS } from '../utils/beans';
-import { saveGame, loadGame, clearGame, loadCustomDefs } from '../utils/storage';
-import { fetchProfile, ensureProfile, isTrialExpired, trialRoundsLeft } from '../utils/pro';
+import { BEAN_DEFS, computeActiveBeans, makeGetHolePar } from '../utils/beans';
+import { saveGame, loadGame, clearGame, loadCustomDefs, getRoundsPlayed, incrementRoundsPlayed, isPro as loadLocalPro, isTrialUsed, setTrialUsed, saveLastRound, loadLastRound, clearLastRound } from '../utils/storage';
+import { fetchProfile, ensureProfile, isTrialExpired, trialRoundsLeft, TRIAL_ROUNDS } from '../utils/pro';
+import { syncPurchasesIdentity } from '../utils/purchases';
 import { supabase } from '../utils/supabase';
+import { getReferral, clearReferral } from '../utils/referral';
 
 const GameContext = createContext(null);
 
@@ -28,6 +30,7 @@ const INITIAL_SETUP = {
   nassauStake: 5.00, // dollar amount per Nassau leg (front/back/total)
   nassauTeams: null, // null = individual; [[0,1],[2,3]] = 2v2 teams
   nassauTeamFormat: 'match-play', // 'match-play' | 'scramble' (legacy rounds may still hold 'best-ball'/'combined')
+  nassauScoring: 'match', // individual Nassau only: 'match' (hole-by-hole, presses) | 'stroke' (total strokes per leg, no presses)
   beansTeams: null, // null = individual; [[0,1,2,3]] = group scramble; [[0,1],[2,3]] = 2v2 team scramble
   players: [],
   beanValue: 1.00,
@@ -66,7 +69,7 @@ function reducer(state, action) {
       return action.payload;
 
     case 'START_ROUND': {
-      const { players, beanValue, enabledBeans, customBeans, wagers, course, holeCount = 18, holeOffset = 0, pressMode = null, spots = [], ldCarryoverEnabled = true, kpCarryoverEnabled = true, gameMode = 'beans', nassauStake = 5.00, nassauTeams = null, nassauTeamFormat = 'match-play', beansTeams = null } = action.payload;
+      const { players, beanValue, enabledBeans, customBeans, wagers, course, holeCount = 18, holeOffset = 0, pressMode = null, spots = [], ldCarryoverEnabled = true, kpCarryoverEnabled = true, gameMode = 'beans', nassauStake = 5.00, nassauTeams = null, nassauTeamFormat = 'match-play', nassauScoring = 'match', beansTeams = null } = action.payload;
       return {
         ...state,
         phase: 'round',
@@ -74,6 +77,7 @@ function reducer(state, action) {
         nassauStake,
         nassauTeams,
         nassauTeamFormat,
+        nassauScoring,
         beansTeams,
         players,
         beanValue,
@@ -281,32 +285,154 @@ export function GameProvider({ children }) {
   const [pro, setPro] = useState(false);
   const [profile, setProfile] = useState({ is_pro: false, rounds_completed: 0 });
   const [loading, setLoading] = useState(true);
+  // Trial enforcement for guests (no Supabase session) can't use `profile`
+  // (that's DB-backed, keyed by user id) — it's tracked locally instead, the
+  // same AsyncStorage round counter and pro flag a native guest purchase
+  // already writes to (see PaywallModal's storePro), just not previously read back.
+  const [hasSession, setHasSession] = useState(false);
+  const [guestRoundsPlayed, setGuestRoundsPlayed] = useState(0);
+
+  async function refreshGuestRounds() {
+    setGuestRoundsPlayed(await getRoundsPlayed());
+  }
+
+  // Guest free-trial-round nudge: shown once, after a guest's very first
+  // completed round, offering one bonus round with Pro unlocked. Lives here
+  // rather than in ProBanner because ProBanner remounts fresh at every
+  // phase transition (App.js swaps between RoundNavigator and SetupScreen),
+  // so any state it owned locally would be lost before this could ever fire.
+  const [postRoundVisible, setPostRoundVisible] = useState(false);
+  const [postRoundView, setPostRoundView] = useState('nudge'); // 'nudge' | 'paywall'
+  // True for exactly the one bonus round accepted below — deliberately not
+  // persisted anywhere, since it's meant to expire the moment that round
+  // ends (see the effect below), not survive a restart.
+  const [trialActive, setTrialActive] = useState(false);
+
+  const prevPhaseRef = useRef(state.phase);
+  useEffect(() => {
+    const prevPhase = prevPhaseRef.current;
+    prevPhaseRef.current = state.phase;
+    if (!(prevPhase === 'round' && state.phase !== 'round')) return;
+
+    if (trialActive) {
+      setTrialActive(false);
+      setPro(false);
+      setPostRoundView('paywall');
+      setPostRoundVisible(true);
+      return;
+    }
+
+    if (!hasSession && !pro && guestRoundsPlayed === 1) {
+      isTrialUsed().then(used => {
+        if (!used) {
+          setPostRoundView('nudge');
+          setPostRoundVisible(true);
+        }
+      });
+    }
+  }, [state.phase]);
+
+  async function acceptTrial() {
+    await setTrialUsed();
+    setTrialActive(true);
+    setPro(true);
+    setPostRoundVisible(false);
+  }
+
+  // Last-round history: a single, read-only snapshot of whatever round just
+  // finished, viewable (Breakdown/Settle Up) until the next round actually
+  // starts. Needs the full outgoing state, not just the phase flag — by the
+  // time a phase-change effect sees RESET's result, the round data it reset
+  // is already gone, so a ref tracks the previous full state instead.
+  const [lastRound, setLastRound] = useState(null);
+  const prevStateRef = useRef(state);
+  useEffect(() => {
+    const prevState = prevStateRef.current;
+    prevStateRef.current = state;
+    // Skip while the initial mount is still resolving — resuming a saved
+    // in-progress round dispatches LOAD with phase 'round', which would
+    // otherwise look like "a new round just started" and wipe the
+    // previously saved last-round history for no reason.
+    if (loading) return;
+    if (prevState.phase === 'round' && state.phase !== 'round') {
+      setLastRound(prevState);
+      saveLastRound(prevState).catch(e => console.warn('Save last round failed', e));
+    } else if (prevState.phase !== 'round' && state.phase === 'round') {
+      setLastRound(null);
+      clearLastRound().catch(e => console.warn('Clear last round failed', e));
+    }
+  }, [state, loading]);
+
+  function skipPostRound() {
+    setPostRoundVisible(false);
+  }
+
+  function handleTrialPurchaseSuccess() {
+    setPro(true);
+    setPostRoundVisible(false);
+  }
 
   async function refreshProfile(userId) {
     if (!userId) return;
-    await ensureProfile(userId);
+    let ref = getReferral();
+    // No web ?ref= found — this account may have come from a partner QR's
+    // "download the app" path instead, where the referral code was captured
+    // against this email via capture-qr-lead before the user ever left the
+    // browser (see QRWelcomeScreen). Claim it now that there's a real session.
+    if (!ref) {
+      try {
+        const { data } = await supabase.functions.invoke('resolve-referral');
+        if (data?.referral_code) ref = data.referral_code;
+      } catch (e) {
+        console.warn('resolve-referral failed', e);
+      }
+    }
+    await ensureProfile(userId, ref);
     const p = await fetchProfile(userId);
     setProfile(p);
     setPro(!!p.is_pro);
+    // Consumed (or determined not to apply, e.g. an existing account) —
+    // don't let a stale partner code from a prior QR scan linger and
+    // attach itself to some unrelated later sign-up on this device.
+    if (ref) clearReferral();
   }
 
   useEffect(() => {
     (async () => {
-      const [saved, customs] = await Promise.all([loadGame(), loadCustomDefs()]);
+      const [saved, customs, savedLastRound] = await Promise.all([loadGame(), loadCustomDefs(), loadLastRound()]);
       // Discard saves from before gameMode was added — they would default to beans even for Nassau rounds
       if (saved && saved.gameMode !== undefined) dispatch({ type: 'LOAD', payload: { ...saved, customBeans: customs } });
       else if (saved) dispatch({ type: 'LOAD', payload: { ...INITIAL_SETUP, customBeans: customs } });
       else if (customs.length) dispatch({ type: 'LOAD', payload: { ...INITIAL_SETUP, customBeans: customs } });
+      if (savedLastRound) setLastRound(savedLastRound);
 
       const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) await refreshProfile(session.user.id);
+      if (session?.user) {
+        setHasSession(true);
+        await Promise.all([refreshProfile(session.user.id), syncPurchasesIdentity(session.user.id)]);
+      } else {
+        setHasSession(false);
+        const [grp, localPro] = await Promise.all([getRoundsPlayed(), loadLocalPro()]);
+        setGuestRoundsPlayed(grp);
+        if (localPro) setPro(true);
+        syncPurchasesIdentity(null);
+      }
 
       setLoading(false);
     })();
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) refreshProfile(session.user.id);
-      else { setProfile({ is_pro: false, rounds_completed: 0 }); setPro(false); }
+      if (session?.user) {
+        setHasSession(true);
+        refreshProfile(session.user.id);
+        syncPurchasesIdentity(session.user.id);
+      } else {
+        setHasSession(false);
+        setProfile({ is_pro: false, rounds_completed: 0 });
+        refreshGuestRounds();
+        loadLocalPro().then(setPro);
+        syncPurchasesIdentity(null);
+      }
     });
     return () => subscription.unsubscribe();
   }, []);
@@ -339,19 +465,14 @@ export function GameProvider({ children }) {
     runSave();
   }, [state, loading]);
 
-  const allBeans = [...BEAN_DEFS, ...(state.customBeans || [])];
-  const activeBeans = allBeans.filter(b => b.impromptu || state.enabledBeans.includes(b.id));
+  const activeBeans = computeActiveBeans(state);
+  const getHolePar = makeGetHolePar(state);
 
-  function getHolePar(holeIdx) {
-    const offset = state.holeOffset ?? 0;
-    return state.course?.holes?.[offset + holeIdx]?.par ?? DEFAULT_PARS[offset + holeIdx];
-  }
-
-  const canPlay = pro || !isTrialExpired(profile);
-  const roundsLeft = trialRoundsLeft(profile);
+  const canPlay = pro || (hasSession ? !isTrialExpired(profile) : guestRoundsPlayed < TRIAL_ROUNDS);
+  const roundsLeft = hasSession ? trialRoundsLeft(profile) : Math.max(0, TRIAL_ROUNDS - guestRoundsPlayed);
 
   return (
-    <GameContext.Provider value={{ state, dispatch, pro, setPro, profile, setProfile, refreshProfile, canPlay, roundsLeft, loading, allBeans, activeBeans, getHolePar }}>
+    <GameContext.Provider value={{ state, dispatch, pro, setPro, profile, setProfile, refreshProfile, refreshGuestRounds, canPlay, roundsLeft, loading, activeBeans, getHolePar, hasSession, guestRoundsPlayed, postRoundVisible, postRoundView, acceptTrial, skipPostRound, handleTrialPurchaseSuccess, lastRound }}>
       {children}
     </GameContext.Provider>
   );

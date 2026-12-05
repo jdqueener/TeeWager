@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Modal, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, Modal, StyleSheet, Image } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, spacing, radius, shadow } from '../utils/theme';
 import AccountMenu from './AccountMenu';
 import AuthScreen from '../screens/AuthScreen';
 import PostRoundScreen from '../screens/PostRoundScreen';
 import { useGame } from '../context/GameContext';
-import { setTrialUsed, setProPlan } from '../utils/storage';
 
 function computeSummary(state) {
   const { players, scores, beanValue } = state;
@@ -24,16 +23,14 @@ function computeSummary(state) {
   return { players: totals, winner, beanValue: beanValue || 1 };
 }
 
-// Flip to false when Stripe is live and the paywall should be enforced
-const IS_BETA = false;
-
-export default function ProBanner({ pro, onUpgrade, onReset, onSetPro }) {
-  const { state } = useGame();
+export default function ProBanner({ pro, onUpgrade, onReset }) {
+  const {
+    state, postRoundVisible, postRoundView,
+    acceptTrial, skipPostRound, handleTrialPurchaseSuccess,
+  } = useGame();
   const insets = useSafeAreaInsets();
   const [menuVisible, setMenuVisible] = useState(false);
   const [authVisible, setAuthVisible] = useState(false);
-  const [postRoundVisible, setPostRoundVisible] = useState(false);
-  const [postRoundView, setPostRoundView] = useState('nudge'); // 'nudge' | 'paywall'
 
   function handleNewRound() {
     if (state.phase === 'round') {
@@ -43,19 +40,6 @@ export default function ProBanner({ pro, onUpgrade, onReset, onSetPro }) {
     }
   }
 
-  async function handleAcceptTrial() {
-    await setTrialUsed();
-    await setProPlan('trial');
-    onSetPro?.(true);
-    setPostRoundVisible(false);
-    onReset?.();
-  }
-
-  function handlePostRoundSkip() {
-    setPostRoundVisible(false);
-    onReset?.();
-  }
-
   return (
     <>
       <View style={[styles.banner, pro ? styles.proBanner : styles.freeBanner, { paddingTop: insets.top + 12 }]}>
@@ -63,7 +47,12 @@ export default function ProBanner({ pro, onUpgrade, onReset, onSetPro }) {
           <Text style={styles.newRoundText}>New Round</Text>
         </TouchableOpacity>
         {pro ? (
-          <Text style={styles.text}>⛳ TeeWager Pro — all features unlocked</Text>
+          <View style={styles.proTextRow}>
+            <View style={styles.proTextIconWrap}>
+              <Image source={require('../../assets/icon.png')} style={styles.proTextIcon} resizeMode="cover" />
+            </View>
+            <Text style={styles.text}>TeeWager Pro — all features unlocked</Text>
+          </View>
         ) : (
           <TouchableOpacity onPress={onUpgrade} activeOpacity={0.85} style={{ flex: 1, alignItems: 'center' }}>
             <Text style={styles.text}>TeeWager Free — tap to upgrade to Pro ✨</Text>
@@ -82,8 +71,9 @@ export default function ProBanner({ pro, onUpgrade, onReset, onSetPro }) {
         visible={postRoundVisible}
         view={postRoundView}
         summary={computeSummary(state)}
-        onAcceptTrial={handleAcceptTrial}
-        onSkip={handlePostRoundSkip}
+        onAcceptTrial={acceptTrial}
+        onSkip={skipPostRound}
+        onPurchaseSuccess={handleTrialPurchaseSuccess}
       />
 
       <Modal visible={menuVisible} transparent animationType="fade" onRequestClose={() => setMenuVisible(false)}>
@@ -110,9 +100,12 @@ const styles = StyleSheet.create({
   banner:      { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: spacing.md, zIndex: 10, ...shadow.sm },
   freeBanner:  { backgroundColor: colors.gold },
   proBanner:   { backgroundColor: colors.green },
-  text:        { flex: 1, color: colors.white, fontWeight: '800', fontSize: 13, textAlign: 'center', letterSpacing: 0.2 },
-  menuBtn:      { width: 34, alignItems: 'center' },
-  newRoundBtn:  { paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.pill, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.7)', backgroundColor: 'rgba(255,255,255,0.12)' },
+  text:        { flexShrink: 1, color: colors.white, fontWeight: '800', fontSize: 13, textAlign: 'center', letterSpacing: 0.2 },
+  proTextRow:  { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  proTextIconWrap: { width: 38, height: 38, borderRadius: 9, overflow: 'hidden', flexShrink: 0 },
+  proTextIcon: { width: 38, height: 38 },
+  menuBtn:      { width: 34, alignItems: 'center', flexShrink: 0 },
+  newRoundBtn:  { flexShrink: 0, paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.pill, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.7)', backgroundColor: 'rgba(255,255,255,0.12)' },
   newRoundText: { fontSize: 12, fontWeight: '800', color: colors.white, letterSpacing: 0.3 },
 
   overlay:     { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 32 },
@@ -125,7 +118,7 @@ const styles = StyleSheet.create({
   menuItemSub: { fontSize: 12, color: colors.textLight, marginTop: 2 },
 
   menuBody:       { fontSize: 14, color: colors.textMid, paddingHorizontal: spacing.md, paddingBottom: spacing.md, textAlign: 'center' },
-  menuConfirm:    { marginHorizontal: spacing.md, marginBottom: spacing.sm, backgroundColor: '#DC2626', borderRadius: radius.md, paddingVertical: 14, alignItems: 'center' },
+  menuConfirm:    { marginHorizontal: spacing.md, marginBottom: spacing.sm, backgroundColor: colors.destructive, borderRadius: radius.md, paddingVertical: 14, alignItems: 'center' },
   menuConfirmText:{ fontSize: 16, fontWeight: '700', color: colors.white },
   menuCancel:     { padding: spacing.md, alignItems: 'center' },
   menuCancelText: { fontSize: 16, color: colors.textMid, fontWeight: '600' },

@@ -7,15 +7,15 @@ export const BEAN_DEFS = [
   { id: 'birdie',    name: 'Birdie',     v: 1, pf: null,  fb: true,  free: true,  desc: 'First birdie earns 2' },
   { id: 'eagle',     name: 'Eagle',      v: 4, pf: null,  fb: false, free: false, desc: '' },
   { id: 'threePutt', name: '3-Putt',     v: 1, pf: null,  fb: true,  free: false, awardToOthers: true, desc: 'First awards 2 to each; then 1 each' },
-  { id: 'holeInOne', name: 'Hole in One',v:20, pf: null,  fb: false, free: false, desc: '' },
-  { id: 'dblEagle',  name: 'Double Eagle',v:40,pf: [5],   fb: false, free: false, desc: '' },
+  { id: 'fourPutt',  name: '4-Putt',     v: 2, pf: null,  fb: false, free: false, awardToOthers: true, desc: 'Awards 2 beans to each other player' },
+  { id: 'flagLength',name: 'Flag Length +',v:1,pf: null,  fb: false, free: true,  desc: 'Long putt made' },
+  { id: 'chipIn',    name: 'Chip In',    v: 1, pf: null,  fb: false, free: false, desc: 'Hole out from off the green' },
   { id: 'sandyBird', name: 'Sandy Birdie',v:2, pf: null,  fb: false, free: false, desc: 'Birdie after sand' },
   { id: 'sandyPar',  name: 'Sandy Par',  v: 1, pf: null,  fb: false, free: false, desc: 'Par after sand' },
   { id: 'twoTreePar',name: '2-Tree Par', v: 2, pf: null,  fb: false, free: false, desc: 'Par after 2 trees' },
+  { id: 'dblEagle',  name: 'Double Eagle',v:40,pf: [5],   fb: false, free: false, desc: '' },
+  { id: 'holeInOne', name: 'Hole in One',v:20, pf: null,  fb: false, free: false, desc: '' },
   { id: 'teeStick',  name: 'Tee Sticks Up',v:1,pf: null,  fb: false, free: false, desc: 'Tee flips back in' },
-  { id: 'flagLength',name: 'Flag Length +',v:1,pf: null,  fb: false, free: true,  desc: 'Long putt made' },
-  { id: 'fourPutt',  name: '4-Putt',     v: 2, pf: null,  fb: false, free: false, awardToOthers: true, desc: 'Awards 2 beans to each other player' },
-  { id: 'chipIn',    name: 'Chip In',    v: 1, pf: null,  fb: false, free: false, desc: 'Hole out from off the green' },
   { id: 'bonusBean', name: 'Bonus Bean', v: 1, pf: null,  fb: false, free: false, impromptu: true, desc: 'In-round challenge bean' },
 ];
 
@@ -30,11 +30,34 @@ export function beanLabel(value, awardToOthers = false) {
 // that are auto-derived by comparing individual stroke counts — Skins, Birdie,
 // Eagle, Double Eagle — become a guaranteed wash since everyone always ties. Only
 // beans independent of the shared score stay meaningful.
-export const SCRAMBLE_GROUP_BEAN_IDS = ['longDrive', 'kp', 'flagLength', 'holeInOne', 'chipIn', 'fourPutt'];
+export const SCRAMBLE_GROUP_BEAN_IDS = ['longDrive', 'kp', 'flagLength', 'holeInOne', 'chipIn'];
+
+// Beans mode 2v2 team scramble: unlike group scramble, a team has an actual
+// opponent, so stroke-derived beans (Skins, Birdie, Eagle, Double Eagle,
+// Sandy Birdie/Par, 2-Tree Par, 3-/4-Putt) aren't excluded — they're awarded
+// to the whole team instead of one real player, since a shared team stroke
+// has no single "who" to credit. Beans independent of the shared score
+// (someone's specific drive, putt, or in-round challenge) stay individual.
+export const TEAM_SCRAMBLE_INDIVIDUAL_BEAN_IDS = ['longDrive', 'kp', 'flagLength', 'holeInOne', 'chipIn', 'teeStick', 'bonusBean'];
 
 export function isParAllowed(bean, par) {
   if (!bean.pf) return true;
   return bean.pf.includes(par);
+}
+
+// Shared with GameContext (live round) and the read-only last-round viewer
+// (BreakdownScreen/SettleUpScreen fed a saved snapshot instead of live
+// state) — both need the identical derivation, just from a different state.
+export function computeActiveBeans(state) {
+  const allBeans = [...BEAN_DEFS, ...(state.customBeans || [])];
+  return allBeans.filter(b => b.impromptu || state.enabledBeans.includes(b.id));
+}
+
+export function makeGetHolePar(state) {
+  return function getHolePar(holeIdx) {
+    const offset = state.holeOffset ?? 0;
+    return state.course?.holes?.[offset + holeIdx]?.par ?? DEFAULT_PARS[offset + holeIdx];
+  };
 }
 
 export function getEffectiveValue(bean, playerIdx, holeIdx, firstBonus) {
@@ -123,19 +146,94 @@ export function netDollarsForPlayer(playerIdx, players, scores, activeBeans, fir
   return netDollars;
 }
 
-// 2v2 beans scramble: beans only ever land on a team's representative, so the
-// per-player formula above (scaled by the real player count) overstates the
-// swing. Compute the bottom line as a virtual 2-team game and split evenly
-// per team, matching SettleUpScreen's settlement.
-export function netDollarsBeansTeams(beansTeams, players, scores, activeBeans, firstBonus, beanValue) {
-  const reps = beansTeams.map(team => team[0]);
-  const repNames = reps.map(pi => players[pi]);
-  const repScores = reps.map(pi => scores[pi]);
-  const repBeanTotals = [0, 1].map(i => totalBeansForPlayer(i, repScores, activeBeans, firstBonus));
-  const repPayments = computeSettleUp(repNames, repBeanTotals, beanValue, []);
-  const teamNet = [0, 0];
-  repPayments.forEach(p => { teamNet[p.from] -= p.amt; teamNet[p.to] += p.amt; });
-  return teamNet;
+// 2v2 beans scramble: beans in TEAM_SCRAMBLE_INDIVIDUAL_BEAN_IDS are earned by
+// whichever real player actually earned them, same as any other game. Every
+// other bean is awarded to a team as a whole — its count lives on that team's
+// first player (the "rep") — and settles team-vs-team: an awardToOthers bean
+// (3-/4-Putt) pays the *other team*, once, not each real opponent, so a
+// 3-putt always costs the putting team exactly one stake no matter team size,
+// and never shows up as a charge against the putter's own teammate. Just the
+// team-awarded portion (excludes individually-earned beans) — lets a screen
+// show "individual beans" and "team beans" as two distinct figures instead
+// of one opaque total.
+export function teamAwardedBeansForScrambleTeam(teamIdx, beansTeams, scores, activeBeans, firstBonus) {
+  const teamAwardedBeans = activeBeans.filter(b => !TEAM_SCRAMBLE_INDIVIDUAL_BEAN_IDS.includes(b.id));
+  const rep = beansTeams[teamIdx][0];
+  let total = 0;
+  for (let h = 0; h < 18; h++) {
+    for (const bean of teamAwardedBeans) {
+      if (bean.awardToOthers) {
+        beansTeams.forEach((otherTeam, ot) => {
+          if (ot === teamIdx) return;
+          const count = scores[otherTeam[0]]?.[h]?.[bean.id] || 0;
+          if (!count) return;
+          total += count * Math.abs(getEffectiveValue(bean, otherTeam[0], h, firstBonus));
+        });
+      } else {
+        const count = scores[rep]?.[h]?.[bean.id] || 0;
+        if (count) total += count * getEffectiveValue(bean, rep, h, firstBonus);
+      }
+    }
+  }
+  return total;
+}
+
+export function teamAwardedBeansAtHoleForScrambleTeam(teamIdx, holeIdx, beansTeams, scores, activeBeans, firstBonus) {
+  const teamAwardedBeans = activeBeans.filter(b => !TEAM_SCRAMBLE_INDIVIDUAL_BEAN_IDS.includes(b.id));
+  const rep = beansTeams[teamIdx][0];
+  let total = 0;
+  for (const bean of teamAwardedBeans) {
+    if (bean.awardToOthers) {
+      beansTeams.forEach((otherTeam, ot) => {
+        if (ot === teamIdx) return;
+        const count = scores[otherTeam[0]]?.[holeIdx]?.[bean.id] || 0;
+        if (!count) return;
+        total += count * Math.abs(getEffectiveValue(bean, otherTeam[0], holeIdx, firstBonus));
+      });
+    } else {
+      const count = scores[rep]?.[holeIdx]?.[bean.id] || 0;
+      if (count) total += count * getEffectiveValue(bean, rep, holeIdx, firstBonus);
+    }
+  }
+  return total;
+}
+
+// 2v2 beans scramble, full per-real-player settlement: individually-earned
+// beans (TEAM_SCRAMBLE_INDIVIDUAL_BEAN_IDS) settle as a zero-sum game across
+// ALL real players, exactly like any non-team game — earning a Long Drive
+// means every other real player owes you, teammate included, not just the
+// opposing team. Team-awarded beans settle team-vs-team and that result is
+// split evenly between the two teammates. The two settlements are
+// independent games that simply add together per real player.
+export function netDollarsBeansScramble(beansTeams, scores, activeBeans, firstBonus, beanValue) {
+  const n = scores.length;
+  const individualBeans = activeBeans.filter(b => TEAM_SCRAMBLE_INDIVIDUAL_BEAN_IDS.includes(b.id));
+  const individualTotals = scores.map((_, pi) => totalBeansForPlayer(pi, scores, individualBeans, firstBonus));
+  const individualSum = individualTotals.reduce((a, b) => a + b, 0);
+  const individualNet = individualTotals.map(t => beanValue * (t * n - individualSum));
+
+  const teamAwardedTotals = beansTeams.map((_, ti) => teamAwardedBeansForScrambleTeam(ti, beansTeams, scores, activeBeans, firstBonus));
+  const teamSum = teamAwardedTotals.reduce((a, b) => a + b, 0);
+  const nTeams = beansTeams.length;
+  const teamNet = teamAwardedTotals.map(t => beanValue * (t * nTeams - teamSum));
+
+  const net = new Array(n).fill(0);
+  beansTeams.forEach((team, ti) => {
+    team.forEach(pi => { net[pi] = individualNet[pi] + teamNet[ti] / team.length; });
+  });
+  return net;
+}
+
+// Sums for a team (or a lone player wrapped as a 1-member "team") — lets
+// screens that show per-player bean breakdowns (e.g. Breakdown) use one
+// code path for both individual games and beans Group Scramble (one shared
+// team of everyone, no opposing side, so no awardToOthers ambiguity).
+export function totalBeansForTeam(team, scores, activeBeans, firstBonus) {
+  return team.reduce((s, pi) => s + totalBeansForPlayer(pi, scores, activeBeans, firstBonus), 0);
+}
+
+export function beansAtHoleForTeam(team, holeIdx, scores, activeBeans, firstBonus, playerCount) {
+  return team.reduce((s, pi) => s + beansAtHoleForPlayer(pi, holeIdx, scores, activeBeans, firstBonus, playerCount), 0);
 }
 
 // Press-aware settlement: handles all three press modes

@@ -1,19 +1,23 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, Platform, ActivityIndicator, Alert,
+  View, Text, TouchableOpacity, StyleSheet, Platform, ActivityIndicator, Alert, Image, Modal,
 } from 'react-native';
 import { colors, spacing, radius } from '../utils/theme';
 import { setPro as storePro } from '../utils/storage';
-import { grantPro } from '../utils/pro';
 import { supabase } from '../utils/supabase';
+import { purchaseProduct, restorePro as restoreProPurchase } from '../utils/purchases';
+import { useGame } from '../context/GameContext';
+import AuthScreen from './AuthScreen';
 
 const STRIPE_MONTHLY  = 'https://buy.stripe.com/6oU14g4dV94G8mNeu63AY00';
 const STRIPE_ANNUAL   = 'https://buy.stripe.com/8x24gsh0H4OqbyZbhU3AY01';
 const STRIPE_LIFETIME = 'https://buy.stripe.com/5kQ00cbGn6WyeLb1Hk3AY02';
 
-const PRODUCT_MONTHLY  = 'io.teewager.app.pro.monthly';
-const PRODUCT_ANNUAL   = 'io.teewager.app.pro.annual';
-const PRODUCT_LIFETIME = 'io.teewager.app.pro.lifetime';
+// RevenueCat Package identifiers (stable across iOS/Android) — see
+// purchaseProduct in utils/purchases.js for why these aren't store product ids.
+const PRODUCT_MONTHLY  = '$rc_monthly';
+const PRODUCT_ANNUAL   = '$rc_annual';
+const PRODUCT_LIFETIME = '$rc_lifetime';
 
 const PRO_FEATURES = [
   'Full scorecard with real yardages — ditch the paper',
@@ -27,15 +31,8 @@ const PRO_FEATURES = [
 async function nativePurchase(productId, setLoading, onSuccess) {
   try {
     setLoading(productId);
-    const Purchases = (await import('react-native-purchases')).default;
-    const offerings = await Purchases.getOfferings();
-    const all = offerings.current?.availablePackages ?? [];
-    const pkg = all.find(p => p.product.identifier === productId);
-    if (!pkg) throw new Error('Product not found');
-    const { customerInfo } = await Purchases.purchasePackage(pkg);
+    const customerInfo = await purchaseProduct(productId);
     if (customerInfo.entitlements.active['pro']) {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) await grantPro(session.user.id);
       await storePro(true);
       onSuccess();
     }
@@ -46,6 +43,25 @@ async function nativePurchase(productId, setLoading, onSuccess) {
     }
   } finally {
     setLoading(null);
+  }
+}
+
+async function nativeRestore(setRestoreStatus, onSuccess) {
+  try {
+    setRestoreStatus('loading');
+    const customerInfo = await restoreProPurchase();
+    if (customerInfo.entitlements.active['pro']) {
+      await storePro(true);
+      setRestoreStatus('success');
+      setTimeout(() => { onSuccess(); setRestoreStatus(''); }, 800);
+    } else {
+      setRestoreStatus('none');
+      setTimeout(() => setRestoreStatus(''), 2000);
+    }
+  } catch (e) {
+    console.warn('Restore error', e);
+    setRestoreStatus('');
+    Alert.alert('Restore Failed', e.message || 'Something went wrong restoring your purchase. Please try again.');
   }
 }
 
@@ -107,10 +123,45 @@ function NudgeView({ summary, onAcceptTrial, onSkip }) {
 
 // ── Paywall view — shown after trial round ────────────────────────────────────
 function PaywallView({ onSkip, onPurchaseSuccess }) {
+  const { hasSession } = useGame();
   const [loading, setLoading] = useState(null);
+  const [pendingProduct, setPendingProduct] = useState(null);
+  const [authGateVisible, setAuthGateVisible] = useState(false);
+  const [restoreStatus, setRestoreStatus] = useState('');
+
+  async function handleRestore() {
+    if (Platform.OS === 'web') return;
+    await nativeRestore(setRestoreStatus, onPurchaseSuccess);
+  }
+
+  // A guest's purchase can't be tied to a profile — verify-purchase no-ops
+  // with no Supabase session (see purchases.js) — so an account is required
+  // before a native purchase can proceed. Resume automatically once signed in.
+  useEffect(() => {
+    if (hasSession && pendingProduct) {
+      const productId = pendingProduct;
+      setPendingProduct(null);
+      setAuthGateVisible(false);
+      nativePurchase(productId, setLoading, onPurchaseSuccess);
+    }
+  }, [hasSession]);
 
   async function handlePurchase(productId, stripeUrl) {
-    if (Platform.OS === 'web') { window.location.href = stripeUrl; return; }
+    if (Platform.OS === 'web') {
+      // client_reference_id lets the Stripe webhook (stripe-webhook edge
+      // function) know which Supabase user to grant Pro to once payment
+      // completes — without it there's no way to link the payment back here.
+      const { data: { session } } = await supabase.auth.getSession();
+      window.location.href = session?.user
+        ? `${stripeUrl}?client_reference_id=${session.user.id}`
+        : stripeUrl;
+      return;
+    }
+    if (!hasSession) {
+      setPendingProduct(productId);
+      setAuthGateVisible(true);
+      return;
+    }
     await nativePurchase(productId, setLoading, onPurchaseSuccess);
   }
 
@@ -118,7 +169,9 @@ function PaywallView({ onSkip, onPurchaseSuccess }) {
     <View style={styles.sheet}>
       <View style={styles.pill} />
 
-      <Text style={styles.emoji}>⛳</Text>
+      <View style={styles.emojiLogoWrap}>
+        <Image source={require('../../assets/icon.png')} style={styles.emojiLogo} resizeMode="cover" />
+      </View>
       <Text style={styles.title}>Keep the full experience.</Text>
       <Text style={styles.body}>
         Your free trial is up. Upgrade to keep all 13 beans, breakdown tab, share cards, and more.
@@ -158,24 +211,55 @@ function PaywallView({ onSkip, onPurchaseSuccess }) {
           : <Text style={styles.tierPrice}>$79.99<Text style={styles.tierPer}> once</Text></Text>}
       </TouchableOpacity>
 
+      {Platform.OS !== 'web' && (
+        <TouchableOpacity onPress={handleRestore} style={styles.restoreBtn} disabled={!!loading}>
+          {restoreStatus === 'loading'
+            ? <ActivityIndicator color={colors.textMid} />
+            : restoreStatus === 'success'
+            ? <Text style={styles.restoreSuccessText}>✓ Pro restored!</Text>
+            : restoreStatus === 'none'
+            ? <Text style={styles.skipText}>No purchase found</Text>
+            : <Text style={styles.skipText}>Restore purchase</Text>}
+        </TouchableOpacity>
+      )}
+
       <TouchableOpacity style={styles.skipBtn} onPress={onSkip} disabled={!!loading}>
         <Text style={styles.skipText}>Not now — continue free</Text>
       </TouchableOpacity>
+
+      <Modal
+        visible={authGateVisible}
+        animationType="slide"
+        onRequestClose={() => { setAuthGateVisible(false); setPendingProduct(null); }}
+      >
+        <AuthScreen
+          onSkip={() => { setAuthGateVisible(false); setPendingProduct(null); }}
+          initialMode="signup"
+          bypassPlanPicker
+          hideGuestLink
+        />
+      </Modal>
     </View>
   );
 }
 
 // ── Main export ───────────────────────────────────────────────────────────────
 export default function PostRoundScreen({ visible, view, summary, onAcceptTrial, onSkip, onPurchaseSuccess }) {
-  if (!visible) return null;
+  // A plain View overlay (the previous implementation) has no way to
+  // intercept Android's hardware/gesture back button — pressing it fell
+  // through to whatever was underneath instead of dismissing this the same
+  // way "Not now"/tapping outside does. A real Modal's onRequestClose is
+  // what wires the back button up correctly, same as every other popup here.
   return (
-    <View style={styles.overlay}>
-      <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onSkip} />
-      {view === 'nudge'
-        ? <NudgeView summary={summary} onAcceptTrial={onAcceptTrial} onSkip={onSkip} />
-        : <PaywallView onSkip={onSkip} onPurchaseSuccess={onPurchaseSuccess ?? onSkip} />
-      }
-    </View>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onSkip}>
+      <View style={styles.overlay}>
+        <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onSkip} />
+        {view === 'nudge'
+          ? <NudgeView summary={summary} onAcceptTrial={onAcceptTrial} onSkip={onSkip} />
+          : <PaywallView onSkip={onSkip} onPurchaseSuccess={onPurchaseSuccess ?? onSkip} />
+        }
+      </View>
+    </Modal>
   );
 }
 
@@ -192,7 +276,8 @@ const styles = StyleSheet.create({
   winnerOthers:     { flexDirection: 'row', gap: spacing.md, marginTop: spacing.xs },
   winnerOtherText:  { fontSize: 13, color: 'rgba(255,255,255,0.55)' },
 
-  emoji:      { fontSize: 36, textAlign: 'center' },
+  emojiLogoWrap: { width: 50, height: 50, borderRadius: 11, overflow: 'hidden', alignSelf: 'center' },
+  emojiLogo:  { width: 50, height: 50 },
   title:      { fontSize: 22, fontWeight: '900', color: colors.textDark, textAlign: 'center' },
   body:       { fontSize: 14, color: colors.textMid, textAlign: 'center', lineHeight: 21 },
 
@@ -208,6 +293,8 @@ const styles = StyleSheet.create({
 
   skipBtn:    { alignItems: 'center', paddingVertical: spacing.xs },
   skipText:   { color: colors.textLight, fontSize: 14 },
+  restoreBtn:  { alignItems: 'center' },
+  restoreSuccessText: { fontSize: 15, color: colors.green, fontWeight: '800' },
 
   // Tier cards
   tierCard:         { flexDirection: 'row', alignItems: 'center', borderWidth: 1.5, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, position: 'relative', overflow: 'hidden' },

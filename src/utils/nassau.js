@@ -332,8 +332,42 @@ export function activeLegStatus(strokes, playerIdxs, legRange, legPresses, playe
 
 // Presses relevant to a specific pair within a leg. A press with no `players`
 // field (2-player games) is treated as applying to whichever pair is asked about.
-function relevantPairPresses(legPresses, a, b) {
+export function relevantPairPresses(legPresses, a, b) {
   return legPresses.filter(p => !p.players || (p.players.includes(a) && p.players.includes(b)));
+}
+
+// Net $ for one pair within a single leg — their base bet plus every press
+// they've personally declared in that leg, summed together. Positive = a is
+// currently ahead (collecting from b); negative = b is ahead; 0 = all push.
+// Used to collapse a pair's Base + Press rows into one at-a-glance figure.
+export function pairLegNet(strokes, a, b, range, nassauStake, legPresses = []) {
+  let net = 0;
+  const { wins } = legStandings(strokes, [a, b], range);
+  const diff = wins[a] - wins[b];
+  if (diff > 0) net += nassauStake; else if (diff < 0) net -= nassauStake;
+  for (const press of relevantPairPresses(legPresses, a, b)) {
+    const pressRange = range.filter(h => h >= press.startHole);
+    if (!pressRange.length) continue;
+    const { wins: pw } = legStandings(strokes, [a, b], pressRange);
+    const pdiff = pw[a] - pw[b];
+    if (pdiff > 0) net += nassauStake; else if (pdiff < 0) net -= nassauStake;
+  }
+  return net;
+}
+
+// Same idea for a 2v2 team leg — the team bet plus every press on it, summed.
+// Positive = team A ahead, negative = team B ahead.
+export function teamLegNet(strokes, teamA, teamB, range, nassauStake, legPresses = []) {
+  let net = 0;
+  const { winsA, winsB } = legStandingsTeam(strokes, teamA, teamB, range);
+  if (winsA > winsB) net += nassauStake; else if (winsB > winsA) net -= nassauStake;
+  for (const press of legPresses) {
+    const pressRange = range.filter(h => h >= press.startHole);
+    if (!pressRange.length) continue;
+    const { winsA: pa, winsB: pb } = legStandingsTeam(strokes, teamA, teamB, pressRange);
+    if (pa > pb) net += nassauStake; else if (pb > pa) net -= nassauStake;
+  }
+  return net;
 }
 
 // Press eligibility for a specific pair in round-robin individual Nassau (3-5 players).
@@ -427,12 +461,13 @@ function settleLegRange(net, strokes, playerIdxs, range, stake) {
   }
 }
 
-// Computes net dollar transfers for a Nassau round, including any presses.
-// nassauPresses: { front: [{startHole}], back: [...], total: [...] }
+// Computes net dollar amounts per player for individual round-robin match
+// play, including any presses.
+// nassauPresses: { front: [{startHole, players?}], back: [...], total: [...] }
 //
 // Each press creates an additional bet covering startHole → end of leg,
 // settled at the same nassauStake as the original leg.
-export function computeNassauSettleUp(players, strokes, nassauStake, holeCount = 18, nassauPresses = {}) {
+export function netNassauMatchPlay(players, strokes, nassauStake, holeCount = 18, nassauPresses = {}) {
   const n = players.length;
   const playerIdxs = players.map((_, i) => i);
 
@@ -457,7 +492,11 @@ export function computeNassauSettleUp(players, strokes, nassauStake, holeCount =
     }
   }
 
-  return minimumCashFlowNassau(players, net);
+  return net;
+}
+
+export function computeNassauSettleUp(players, strokes, nassauStake, holeCount = 18, nassauPresses = {}) {
+  return minimumCashFlowNassau(players, netNassauMatchPlay(players, strokes, nassauStake, holeCount, nassauPresses));
 }
 
 // Minimum cash flow — same algorithm as beans.js but self-contained here

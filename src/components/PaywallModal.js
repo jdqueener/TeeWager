@@ -6,18 +6,21 @@ import {
 import * as WebBrowser from 'expo-web-browser';
 import { colors, spacing, radius } from '../utils/theme';
 import { setPro as storePro } from '../utils/storage';
-import { grantPro } from '../utils/pro';
 import { supabase } from '../utils/supabase';
+import { purchaseProduct, restorePro as restoreProPurchase } from '../utils/purchases';
+import { useGame } from '../context/GameContext';
+import AuthScreen from '../screens/AuthScreen';
 
 // Web-only Stripe links (live — replace test links when ready)
 const STRIPE_MONTHLY  = 'https://buy.stripe.com/6oU14g4dV94G8mNeu63AY00';
 const STRIPE_ANNUAL   = 'https://buy.stripe.com/8x24gsh0H4OqbyZbhU3AY01';
 const STRIPE_LIFETIME = 'https://buy.stripe.com/5kQ00cbGn6WyeLb1Hk3AY02';
 
-// RevenueCat product IDs
-const PRODUCT_MONTHLY  = 'io.teewager.app.pro.monthly';
-const PRODUCT_ANNUAL   = 'io.teewager.app.pro.annual';
-const PRODUCT_LIFETIME = 'io.teewager.app.pro.lifetime';
+// RevenueCat Package identifiers (stable across iOS/Android) — see
+// purchaseProduct in utils/purchases.js for why these aren't store product ids.
+const PRODUCT_MONTHLY  = '$rc_monthly';
+const PRODUCT_ANNUAL   = '$rc_annual';
+const PRODUCT_LIFETIME = '$rc_lifetime';
 
 const PRO_FEATURES = [
   'Full scorecard with real yardages — ditch the paper',
@@ -31,15 +34,8 @@ const PRO_FEATURES = [
 async function nativePurchase(productId, onUnlock, onClose, setLoading) {
   try {
     setLoading(productId);
-    const Purchases = (await import('react-native-purchases')).default;
-    const offerings = await Purchases.getOfferings();
-    const all = offerings.current?.availablePackages ?? [];
-    const pkg = all.find(p => p.product.identifier === productId);
-    if (!pkg) throw new Error('Product not found');
-    const { customerInfo } = await Purchases.purchasePackage(pkg);
+    const customerInfo = await purchaseProduct(productId);
     if (customerInfo.entitlements.active['pro']) {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) await grantPro(session.user.id);
       await storePro(true);
       onUnlock();
       onClose();
@@ -57,11 +53,8 @@ async function nativePurchase(productId, onUnlock, onClose, setLoading) {
 async function nativeRestore(onUnlock, onClose, setRestoreStatus) {
   try {
     setRestoreStatus('loading');
-    const Purchases = (await import('react-native-purchases')).default;
-    const customerInfo = await Purchases.restorePurchases();
+    const customerInfo = await restoreProPurchase();
     if (customerInfo.entitlements.active['pro']) {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) await grantPro(session.user.id);
       await storePro(true);
       setRestoreStatus('success');
       setTimeout(() => { onUnlock(); onClose(); setRestoreStatus(''); }, 800);
@@ -77,13 +70,39 @@ async function nativeRestore(onUnlock, onClose, setRestoreStatus) {
 }
 
 export default function PaywallModal({ visible, onClose, onUnlock }) {
+  const { hasSession } = useGame();
   const [view, setView] = useState('main');
   const [loading, setLoading] = useState(null);
   const [restoreStatus, setRestoreStatus] = useState('');
+  const [pendingProduct, setPendingProduct] = useState(null);
+  const [authGateVisible, setAuthGateVisible] = useState(false);
+
+  // A guest's purchase can't be tied to a profile — verify-purchase no-ops
+  // with no Supabase session (see purchases.js) — so an account is required
+  // before a native purchase can proceed. Resume automatically once signed in.
+  useEffect(() => {
+    if (hasSession && pendingProduct) {
+      const productId = pendingProduct;
+      setPendingProduct(null);
+      setAuthGateVisible(false);
+      nativePurchase(productId, onUnlock, onClose, setLoading);
+    }
+  }, [hasSession]);
 
   async function handlePurchase(productId, stripeUrl) {
     if (Platform.OS === 'web') {
-      window.location.href = stripeUrl;
+      // client_reference_id lets the Stripe webhook (stripe-webhook edge
+      // function) know which Supabase user to grant Pro to once payment
+      // completes — without it there's no way to link the payment back here.
+      const { data: { session } } = await supabase.auth.getSession();
+      window.location.href = session?.user
+        ? `${stripeUrl}?client_reference_id=${session.user.id}`
+        : stripeUrl;
+      return;
+    }
+    if (!hasSession) {
+      setPendingProduct(productId);
+      setAuthGateVisible(true);
       return;
     }
     await nativePurchase(productId, onUnlock, onClose, setLoading);
@@ -99,6 +118,7 @@ export default function PaywallModal({ visible, onClose, onUnlock }) {
   }
 
   return (
+    <>
     <Modal visible={visible} animationType="slide" transparent onRequestClose={resetAndClose}>
       <View style={styles.overlay}>
         <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={resetAndClose} />
@@ -188,6 +208,20 @@ export default function PaywallModal({ visible, onClose, onUnlock }) {
         </View>
       </View>
     </Modal>
+
+    <Modal
+      visible={authGateVisible}
+      animationType="slide"
+      onRequestClose={() => { setAuthGateVisible(false); setPendingProduct(null); }}
+    >
+      <AuthScreen
+        onSkip={() => { setAuthGateVisible(false); setPendingProduct(null); }}
+        initialMode="signup"
+        bypassPlanPicker
+        hideGuestLink
+      />
+    </Modal>
+    </>
   );
 }
 

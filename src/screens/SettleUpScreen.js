@@ -1,29 +1,42 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Platform, Modal, Alert } from 'react-native';
 import { useGame } from '../context/GameContext';
-import { totalBeansForPlayer, computeSettleUp, minimumCashFlow } from '../utils/beans';
-import { computeNassauSettleUpTeamFormat, computeNassauSettleUpStroke, legMatchStatusPairStroke, legMatchStatusTeam } from '../utils/nassau';
+import { totalBeansForPlayer, computePressSettleUp, minimumCashFlow, netDollarsBeansScramble, teamAwardedBeansForScrambleTeam, TEAM_SCRAMBLE_INDIVIDUAL_BEAN_IDS, computeActiveBeans } from '../utils/beans';
+import { computeNassauSettleUpTeamFormat, computeNassauSettleUpStroke, computeNassauSettleUp, legMatchStatusPairStroke, legMatchStatusTeam, legMatchStatus, legStandings, legStandingsTeam, relevantPairPresses } from '../utils/nassau';
 import { teamShortName, teamPlayerNames } from '../utils/teams';
 import { incrementRoundsCompleted } from '../utils/pro';
 import { supabase } from '../utils/supabase';
-import { saveStats, loadStats } from '../utils/storage';
+import { saveStats, loadStats, incrementRoundsPlayed } from '../utils/storage';
 import { colors, spacing, radius, shadow } from '../utils/theme';
 import ProBanner from '../components/ProBanner';
 import PaywallModal from '../components/PaywallModal';
 import ShareCard from '../components/ShareCard';
+import ChipOffCard from '../components/ChipOffCard';
 
-export default function SettleUpScreen() {
-  const { state, dispatch, pro, setPro, activeBeans, refreshProfile } = useGame();
-  const { players, scores, firstBonus, beanValue, wagers, course, ldCarryover, kpCarryover, skinsCarryover, holeCount = 18,
+// historicalState/onClose: viewing a saved last-round snapshot (read-only)
+// instead of the live round — see LastRoundScreen and BreakdownScreen's
+// identical pattern for why activeBeans needs recomputing from the
+// snapshot rather than using the live-round value useGame() returns.
+export default function SettleUpScreen({ historicalState, onClose }) {
+  const { state: liveState, dispatch: liveDispatch, pro, setPro, activeBeans: liveActiveBeans, refreshProfile, refreshGuestRounds } = useGame();
+  const readOnly = !!historicalState;
+  const state = historicalState || liveState;
+  const dispatch = readOnly ? () => {} : liveDispatch;
+  const activeBeans = readOnly ? computeActiveBeans(state) : liveActiveBeans;
+  const { players, scores, firstBonus, beanValue, wagers, course, ldCarryover, kpCarryover, skinsCarryover, holeCount = 18, holeOffset = 0,
     spots = [], gameMode = 'beans', nassauStake = 5.00, strokes = [],
     nassauPresses = { front: [], back: [], total: [] },
-    nassauTeams = null, nassauTeamFormat = 'match-play', beansTeams = null } = state;
+    pressMode = null, presses = [], tenthPressed = false, tenthPressValue, holePresses = {},
+    nassauTeams = null, nassauTeamFormat = 'match-play', nassauScoring = 'match', beansTeams = null } = state;
   const lastHole = holeCount - 1;
   const [paywallVisible, setPaywallVisible] = useState(false);
   const countedRef = useRef(false);
 
-  // Increment rounds completed once per settle-up session
+  // Increment rounds completed once per settle-up session — already ran
+  // when this round actually finished the first time, so skip it entirely
+  // when just revisiting history, or it would double-count.
   useEffect(() => {
+    if (readOnly) return;
     if (countedRef.current) return;
     countedRef.current = true;
     (async () => {
@@ -31,14 +44,22 @@ export default function SettleUpScreen() {
       if (session?.user) {
         await incrementRoundsCompleted(session.user.id);
         await refreshProfile(session.user.id);
+      } else {
+        await incrementRoundsPlayed();
+        await refreshGuestRounds();
       }
     })();
   }, []);
   const [saved, setSaved] = useState(false);
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [shareVisible, setShareVisible] = useState(false);
+  const [showMath, setShowMath] = useState(false);
 
-  const needsChipOff = ldCarryover > 0 || kpCarryover > 0 || skinsCarryover > 0;
+  // A properly finished round resolves chip-off before ever reaching here
+  // (see ScorecardScreen's Finish Round flow) — this is only a fallback for
+  // some other path still leaving it unresolved, and never applicable to a
+  // read-only history view, which has no way to award it anyway.
+  const needsChipOff = !readOnly && (ldCarryover > 0 || kpCarryover > 0 || skinsCarryover > 0);
 
   function awardChipOff(type, playerIdx) {
     if (type === 'ld') {
@@ -58,6 +79,7 @@ export default function SettleUpScreen() {
 
   const isNassau = gameMode === 'nassau';
   const isTeams = isNassau && !!nassauTeams;
+  const isIndividualMatch = isNassau && !isTeams && nassauScoring === 'match';
   const isBeansTeams = !isNassau && beansTeams?.length === 2;
   // Short "Team A"/"Team B" labels are the primary name used everywhere
   // (payment sub-labels, leg cards); full player names are shown once, as a
@@ -75,27 +97,22 @@ export default function SettleUpScreen() {
   }
 
   const beanTotals = players.map((_, i) => totalBeansForPlayer(i, scores, activeBeans, firstBonus));
+  const totalBeansSum = beanTotals.reduce((a, b) => a + b, 0);
   let payments;
   if (isNassau) {
     payments = nassauTeams
       ? computeNassauSettleUpTeamFormat(players, nassauTeams, strokes, nassauStake, holeCount, nassauPresses, nassauTeamFormat)
+      : isIndividualMatch
+      ? computeNassauSettleUp(players, strokes, nassauStake, holeCount, nassauPresses)
       : computeNassauSettleUpStroke(players, strokes, nassauStake, holeCount);
   } else if (isBeansTeams) {
-    // Award-time, beans only ever land on a team's representative player (see
-    // ScorecardScreen's toggleTeam/togglePlayer wiring). Settle as a virtual 2-player
-    // game between the two representatives, then split each rep's net evenly with
-    // their real teammate — same "stake split in half" convention as Nassau teams.
-    const reps = beansTeams.map(team => team[0]);
-    const repNames = reps.map(pi => players[pi]);
-    const repScores = reps.map(pi => scores[pi]);
-    const repBeanTotals = [0, 1].map(i => totalBeansForPlayer(i, repScores, activeBeans, firstBonus));
-    const repPayments = computeSettleUp(repNames, repBeanTotals, beanValue, []);
-    const net = new Array(players.length).fill(0);
-    const teamNet = [0, 0];
-    repPayments.forEach(p => { teamNet[p.from] -= p.amt; teamNet[p.to] += p.amt; });
-    beansTeams.forEach((team, ti) => team.forEach(pi => { net[pi] = teamNet[ti] / team.length; }));
-    // Side wagers reference real players directly, so apply them on the real net —
-    // same formula computeSettleUp uses internally — rather than the virtual rep pair.
+    // Two independent zero-sum games, added together per real player:
+    // individually-earned beans (Long Drive, KP, etc.) settle across all
+    // real players exactly like any non-team game — a teammate owes you
+    // too, not just the opponents — while team-awarded beans (Skins,
+    // Birdie, 3-/4-Putt, etc.) settle team-vs-team and split evenly
+    // between teammates. See netDollarsBeansScramble.
+    const net = netDollarsBeansScramble(beansTeams, scores, activeBeans, firstBonus, beanValue);
     wagers.forEach(w => {
       if (w.winnerId >= 0) {
         players.forEach((_, pi) => {
@@ -105,7 +122,16 @@ export default function SettleUpScreen() {
     });
     payments = minimumCashFlow(players, net);
   } else {
-    payments = computeSettleUp(players, beanTotals, beanValue, wagers);
+    // Press-aware (also handicap-spot-aware): computeSettleUp ignored both
+    // presses and spots entirely, so a round with either active settled at
+    // the plain flat bean rate — silently wrong money the moment a press was
+    // used, since the live running total on Scorecard (netDollarsForPlayer)
+    // already factored it in and wouldn't match what Settle Up then said.
+    payments = computePressSettleUp(
+      players, scores, activeBeans, firstBonus, beanValue,
+      { pressMode, presses, tenthPressed, tenthPressValue, holePresses },
+      wagers, holeCount, spots
+    );
   }
 
   // Nassau leg summaries
@@ -157,64 +183,25 @@ export default function SettleUpScreen() {
 
   return (
     <View style={styles.root}>
-      <ProBanner pro={pro} onUpgrade={() => setPaywallVisible(true)} onReset={() => dispatch({ type: 'RESET' })} onSetPro={setPro} />
+      <ProBanner pro={pro} onUpgrade={() => setPaywallVisible(true)} onReset={readOnly ? onClose : () => dispatch({ type: 'RESET' })} onSetPro={setPro} />
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.headingWrap}>
           <Text style={styles.heading}>Settle Up</Text>
           <View style={styles.headingRule} />
         </View>
 
-        {/* Chip-Off (beans only) */}
+        {/* Chip-Off (beans only) — normally already resolved on the
+            Scorecard screen right after "Finish Round"; this is a fallback
+            for the rare case a round's carryover is still unresolved here. */}
         {!isNassau && needsChipOff && (
-          <>
-            <Text style={styles.sectionLabel}>⛳ Chip-Off Required</Text>
-            <View style={styles.chipOffCard}>
-              <Text style={styles.chipOffTitle}>Unawarded carryover beans — select the chip-off winner</Text>
-
-              {ldCarryover > 0 && (
-                <View style={styles.chipOffRow}>
-                  <Text style={styles.chipOffLabel}>Long Drive · ×{ldCarryover + 1} beans</Text>
-                  <View style={styles.chipOffPlayers}>
-                    {players.map((name, pi) => (
-                      <TouchableOpacity key={pi} style={styles.chipOffBtn} onPress={() => awardChipOff('ld', pi)} activeOpacity={0.75}>
-                        <Text style={styles.chipOffBtnText}>{name.split(' ')[0]}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </View>
-              )}
-
-              {kpCarryover > 0 && (
-                <View style={styles.chipOffRow}>
-                  <Text style={styles.chipOffLabel}>KP · ×{kpCarryover + 1} beans</Text>
-                  <View style={styles.chipOffPlayers}>
-                    {players.map((name, pi) => (
-                      <TouchableOpacity key={pi} style={styles.chipOffBtn} onPress={() => awardChipOff('kp', pi)} activeOpacity={0.75}>
-                        <Text style={styles.chipOffBtnText}>{name.split(' ')[0]}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </View>
-              )}
-
-              {skinsCarryover > 0 && (
-                <View style={styles.chipOffRow}>
-                  <Text style={styles.chipOffLabel}>Skins · ×{skinsCarryover + 1} beans</Text>
-                  <View style={styles.chipOffPlayers}>
-                    {players.map((name, pi) => (
-                      <TouchableOpacity key={pi} style={styles.chipOffBtn} onPress={() => awardChipOff('skins', pi)} activeOpacity={0.75}>
-                        <Text style={styles.chipOffBtnText}>{name.split(' ')[0]}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </View>
-              )}
-
-              <TouchableOpacity style={styles.chipOffVoid} onPress={voidCarryovers}>
-                <Text style={styles.chipOffVoidText}>No chip-off — void carryover beans</Text>
-              </TouchableOpacity>
-            </View>
-          </>
+          <ChipOffCard
+            ldCarryover={ldCarryover}
+            kpCarryover={kpCarryover}
+            skinsCarryover={skinsCarryover}
+            players={players}
+            onAward={awardChipOff}
+            onVoid={voidCarryovers}
+          />
         )}
 
         {/* Nassau leg standings OR bean totals */}
@@ -234,6 +221,37 @@ export default function SettleUpScreen() {
                   <View key={label} style={styles.nassauLegCard}>
                     <Text style={styles.nassauLegLabel}>{label}</Text>
                     <Text style={styles.nassauLegStatus}>{status}</Text>
+                  </View>
+                );
+              }
+              if (isIndividualMatch) {
+                if (players.length === 2) {
+                  const status = legMatchStatus(strokes, [0, 1], range, players);
+                  return (
+                    <View key={label} style={styles.nassauLegCard}>
+                      <Text style={styles.nassauLegLabel}>{label}</Text>
+                      <Text style={styles.nassauLegStatus}>{status}</Text>
+                    </View>
+                  );
+                }
+                // Round-robin (3-5 players): no single match status fits every
+                // pair, so show each player's net holes won minus lost.
+                const { wins, losses, holesPlayed } = legStandings(strokes, playerIdxs, range);
+                const net = playerIdxs.map(pi => ({ pi, n: wins[pi] - losses[pi] }));
+                return (
+                  <View key={label} style={styles.nassauLegCard}>
+                    <Text style={styles.nassauLegLabel}>{label}</Text>
+                    {holesPlayed === 0 ? (
+                      <Text style={styles.nassauLegStatus}>Not started</Text>
+                    ) : (
+                      <View style={styles.nassauLegPlayers}>
+                        {[...net].sort((a, b) => b.n - a.n).map(t => (
+                          <Text key={t.pi} style={styles.nassauLegPlayer}>
+                            {players[t.pi].split(' ')[0]}: {t.n >= 0 ? `+${t.n}` : t.n}
+                          </Text>
+                        ))}
+                      </View>
+                    )}
                   </View>
                 );
               }
@@ -264,6 +282,93 @@ export default function SettleUpScreen() {
                 </View>
               );
             })}
+            {(isTeams || isIndividualMatch) && Object.values(nassauPresses).some(arr => arr.length > 0) && (() => {
+              // Every press adds a new, independent bet running from its own
+              // start hole to the end of the leg — it doesn't replace the
+              // base bet or any earlier press, they're all still live at
+              // once. The leg cards above only show one blended line per
+              // leg, so this is the bet-by-bet ledger that actually adds up
+              // to each player's final $ — only shown once a press exists.
+              const legDefs = [
+                { key: 'front', title: 'Front 9', range: frontRange },
+                ...(holeCount >= 18 ? [{ key: 'back', title: 'Back 9', range: backRange }] : []),
+                { key: 'total', title: 'Total', range: totalRange },
+              ];
+              const [teamA, teamB] = isTeams ? nassauTeams : [[], []];
+              const groups = isTeams
+                ? [{
+                    key: 'teams', label: null,
+                    net: (range) => {
+                      const { winsA, winsB } = legStandingsTeam(strokes, teamA, teamB, range);
+                      return winsA === winsB ? 0 : (winsA > winsB ? nassauStake : -nassauStake);
+                    },
+                    nameFor: (amt) => amt > 0 ? teamNames[0] : teamNames[1],
+                    relevantPresses: (legPresses) => legPresses,
+                  }]
+                : (() => {
+                    const list = [];
+                    for (let i = 0; i < playerIdxs.length; i++) {
+                      for (let j = i + 1; j < playerIdxs.length; j++) {
+                        const a = playerIdxs[i], b = playerIdxs[j];
+                        list.push({
+                          key: `${a}-${b}`,
+                          label: `${players[a].split(' ')[0]} vs ${players[b].split(' ')[0]}`,
+                          net: (range) => {
+                            const { wins } = legStandings(strokes, [a, b], range);
+                            const diff = wins[a] - wins[b];
+                            return diff === 0 ? 0 : (diff > 0 ? nassauStake : -nassauStake);
+                          },
+                          nameFor: (amt) => amt > 0 ? players[a].split(' ')[0] : players[b].split(' ')[0],
+                          relevantPresses: (legPresses) => relevantPairPresses(legPresses, a, b),
+                        });
+                      }
+                    }
+                    return list;
+                  })();
+              return (
+                <>
+                  <Text style={styles.sectionLabel}>Active bets (base + presses)</Text>
+                  {groups.map(group => {
+                    let total = 0;
+                    const rows = [];
+                    for (const { key, title, range } of legDefs) {
+                      const legPresses = nassauPresses[key] || [];
+                      const bets = [
+                        { label: `${title} — Base`, range },
+                        ...group.relevantPresses(legPresses).map(p => ({
+                          label: `${title} — Press since Hole ${holeOffset + p.startHole + 1}`,
+                          range: range.filter(h => h >= p.startHole),
+                        })),
+                      ];
+                      for (const bet of bets) {
+                        const amt = group.net(bet.range);
+                        total += amt;
+                        rows.push({ ...bet, amt });
+                      }
+                    }
+                    return (
+                      <View key={group.key} style={styles.nassauLegCard}>
+                        {group.label && <Text style={styles.nassauLegLabel}>{group.label}</Text>}
+                        {rows.map((row, idx) => (
+                          <View key={idx} style={styles.nassauBetRow}>
+                            <Text style={styles.nassauBetRowLabel} numberOfLines={1}>{row.label}</Text>
+                            <Text style={styles.nassauBetRowAmt}>
+                              {row.amt === 0 ? 'Push' : `${group.nameFor(row.amt)} +$${Math.abs(row.amt).toFixed(2)}`}
+                            </Text>
+                          </View>
+                        ))}
+                        <View style={[styles.nassauBetRow, styles.nassauBetRowTotal]}>
+                          <Text style={styles.nassauBetRowTotalLabel}>Total</Text>
+                          <Text style={styles.nassauLegStatus}>
+                            {total === 0 ? 'Push' : `${group.nameFor(total)} +$${Math.abs(total).toFixed(2)}`}
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </>
+              );
+            })()}
           </>
         ) : (
           <>
@@ -273,14 +378,52 @@ export default function SettleUpScreen() {
                 {teamNames[0]} ({teamPlayerLabels[0]}) vs {teamNames[1]} ({teamPlayerLabels[1]})
               </Text>
             )}
-            {players.map((name, i) => {
+            {isBeansTeams ? (() => {
+              const individualBeans = activeBeans.filter(b => TEAM_SCRAMBLE_INDIVIDUAL_BEAN_IDS.includes(b.id));
+              return beansTeams.map((team, ti) => (
+                <React.Fragment key={ti}>
+                  {team.map(pi => {
+                    const beans = totalBeansForPlayer(pi, scores, individualBeans, firstBonus);
+                    const spot  = spots[pi] || 0;
+                    return (
+                      <View key={pi} style={styles.row}>
+                        <View>
+                          <Text style={styles.name}>{players[pi]}</Text>
+                          <Text style={styles.paymentTeam}>{teamNames[ti]} · individual</Text>
+                        </View>
+                        <View style={{ alignItems: 'flex-end' }}>
+                          <Text style={[styles.val, beans < 0 && styles.neg]}>
+                            {beans >= 0 ? `+${beans}` : beans} beans{spot > 0 ? ` +${spot} spot` : ''}
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })}
+                  <View style={styles.row}>
+                    <View>
+                      <Text style={styles.name}>{teamNames[ti]} team beans</Text>
+                      <Text style={styles.paymentTeam}>Skins, Birdie, 3-/4-Putt, etc.</Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      {(() => {
+                        const beans = teamAwardedBeansForScrambleTeam(ti, beansTeams, scores, activeBeans, firstBonus);
+                        return (
+                          <Text style={[styles.val, beans < 0 && styles.neg]}>
+                            {beans >= 0 ? `+${beans}` : beans} beans
+                          </Text>
+                        );
+                      })()}
+                    </View>
+                  </View>
+                </React.Fragment>
+              ));
+            })() : players.map((name, i) => {
               const beans = beanTotals[i];
               const spot  = spots[i] || 0;
               return (
                 <View key={i} style={styles.row}>
                   <View>
                     <Text style={styles.name}>{name}</Text>
-                    {isBeansTeams && <Text style={styles.paymentTeam}>{teamNames[teamOfPlayer(i)]}</Text>}
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
                     <Text style={[styles.val, beans < 0 && styles.neg]}>
@@ -310,6 +453,119 @@ export default function SettleUpScreen() {
 
         {/* Payments */}
         <Text style={styles.sectionLabel}>Payments</Text>
+
+        {!isNassau && (
+          <>
+            <TouchableOpacity style={styles.mathToggle} onPress={() => setShowMath(v => !v)} activeOpacity={0.7}>
+              <Text style={styles.mathToggleText}>🧮 {showMath ? 'Hide' : 'Show'} the math</Text>
+              <Text style={styles.mathToggleChevron}>{showMath ? '▲' : '▼'}</Text>
+            </TouchableOpacity>
+            {showMath && (
+              <View style={styles.mathCard}>
+                {isBeansTeams ? (() => {
+                  const individualBeans = activeBeans.filter(b => TEAM_SCRAMBLE_INDIVIDUAL_BEAN_IDS.includes(b.id));
+                  const individualTotals = players.map((_, pi) => totalBeansForPlayer(pi, scores, individualBeans, firstBonus));
+                  const n = players.length;
+                  const individualSum = individualTotals.reduce((a, b) => a + b, 0);
+                  const individualNet = individualTotals.map(t => beanValue * (t * n - individualSum));
+                  const teamAwardedSums = beansTeams.map((_, ti) => teamAwardedBeansForScrambleTeam(ti, beansTeams, scores, activeBeans, firstBonus));
+                  const teamSum = teamAwardedSums.reduce((a, b) => a + b, 0);
+                  const teamNet = teamAwardedSums.map(t => beanValue * (t * 2 - teamSum));
+                  const netTeam0 = teamNet[0];
+                  const combinedNet = players.map((_, pi) => individualNet[pi] + teamNet[teamOfPlayer(pi)] / 2);
+                  return (
+                    <>
+                      <Text style={styles.mathIntro}>
+                        Two separate games add together: individually-earned beans (Long Drive, KP, etc.) settle across all 4 real players like any normal game — a teammate owes you too. Team-awarded beans (Skins, Birdie, 3-/4-Putt, etc.) settle team-vs-team, split evenly between teammates.
+                      </Text>
+                      <View style={styles.mathDivider} />
+                      <Text style={styles.mathIntro}>Individual beans (vs. all 4 players):</Text>
+                      {players.map((name, pi) => (
+                        <View key={pi} style={styles.mathRow}>
+                          <Text style={styles.mathLabel}>{name} — {individualTotals[pi]} bean{individualTotals[pi] === 1 ? '' : 's'}</Text>
+                          <Text style={styles.mathValue}>{individualNet[pi] >= 0 ? '+' : ''}${individualNet[pi].toFixed(2)}</Text>
+                        </View>
+                      ))}
+                      <View style={styles.mathDivider} />
+                      <Text style={styles.mathIntro}>Team beans ({teamNames[0]} vs {teamNames[1]}):</Text>
+                      <View style={styles.mathRow}>
+                        <Text style={styles.mathLabel}>{teamNames[0]} team beans</Text>
+                        <Text style={styles.mathValue}>{teamAwardedSums[0]}</Text>
+                      </View>
+                      <View style={styles.mathRow}>
+                        <Text style={styles.mathLabel}>{teamNames[1]} team beans</Text>
+                        <Text style={styles.mathValue}>{teamAwardedSums[1]}</Text>
+                      </View>
+                      <Text style={styles.mathFormula}>
+                        ${beanValue.toFixed(2)} × ({teamAwardedSums[0]} − {teamAwardedSums[1]}) = {netTeam0 >= 0 ? '+' : ''}${netTeam0.toFixed(2)} for {teamNames[0]}, split → {netTeam0 >= 0 ? '+' : ''}${(netTeam0 / 2).toFixed(2)} per {teamNames[0]} player, {-netTeam0 >= 0 ? '+' : ''}${(-netTeam0 / 2).toFixed(2)} per {teamNames[1]} player
+                      </Text>
+                      <View style={styles.mathDivider} />
+                      <Text style={styles.mathIntro}>Combined net per player:</Text>
+                      {players.map((name, pi) => (
+                        <View key={pi} style={styles.mathRow}>
+                          <Text style={styles.mathLabel}>{name}</Text>
+                          <Text style={styles.mathValue}>{combinedNet[pi] >= 0 ? '+' : ''}${combinedNet[pi].toFixed(2)}</Text>
+                        </View>
+                      ))}
+                    </>
+                  );
+                })() : (
+                  <>
+                    <Text style={styles.mathIntro}>
+                      Every bean you earn is owed to you by each other player. Here's who owes whom directly:
+                    </Text>
+                    {(() => {
+                      const owed = [];
+                      for (let i = 0; i < players.length; i++) {
+                        for (let j = i + 1; j < players.length; j++) {
+                          const diff = beanTotals[j] - beanTotals[i];
+                          if (diff === 0) continue;
+                          const [debtorIdx, creditorIdx] = diff > 0 ? [i, j] : [j, i];
+                          owed.push({
+                            debtor: players[debtorIdx].split(' ')[0],
+                            creditor: players[creditorIdx].split(' ')[0],
+                            amt: beanValue * Math.abs(diff),
+                          });
+                        }
+                      }
+                      return owed.length > 0 ? owed.map((o, idx) => (
+                        <View key={idx} style={styles.mathRow}>
+                          <Text style={styles.mathLabel}>{o.debtor} owes {o.creditor}</Text>
+                          <Text style={styles.mathValue}>${o.amt.toFixed(2)}</Text>
+                        </View>
+                      )) : <Text style={styles.mathNote}>Everyone's tied — no one owes anyone.</Text>;
+                    })()}
+                    <View style={styles.mathDivider} />
+                    <Text style={styles.mathIntro}>Summarized as a net per player:</Text>
+                    <Text style={styles.mathFormulaHeader}>
+                      ${beanValue.toFixed(2)} × (your beans × {players.length} players − {totalBeansSum} total beans)
+                    </Text>
+                    <View style={styles.mathDivider} />
+                    {players.map((name, i) => {
+                      const beans = beanTotals[i];
+                      const net = beanValue * (beans * players.length - totalBeansSum);
+                      return (
+                        <View key={i} style={styles.mathPlayerRow}>
+                          <Text style={styles.mathPlayerName}>{name.split(' ')[0]}</Text>
+                          <Text style={styles.mathFormula}>
+                            ${beanValue.toFixed(2)} × ({beans} × {players.length} − {totalBeansSum}) = {net >= 0 ? '+' : ''}${net.toFixed(2)}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                    {wagers.length > 0 && (
+                      <Text style={styles.mathNote}>Side wager amounts (below) are added on top of these bean nets before settling.</Text>
+                    )}
+                  </>
+                )}
+                <Text style={styles.mathNote}>
+                  Payments below are the fewest transactions that settle everyone to $0 — the biggest debtor pays the biggest creditor, repeat until square.
+                </Text>
+              </View>
+            )}
+          </>
+        )}
+
         {payments.length === 0 ? (
           <View style={styles.allSquareCard}>
             <Text style={styles.allSquareEmoji}>🎉</Text>
@@ -336,14 +592,16 @@ export default function SettleUpScreen() {
         ))}
 
         {/* Actions */}
-        <TouchableOpacity style={[styles.btn, styles.btnSecondary]} onPress={() => (pro ? setShareVisible(true) : setPaywallVisible(true))}>
-          <Text style={styles.btnSecText}>📤 Share Results {!pro ? '🔒' : ''}</Text>
+        <TouchableOpacity style={[styles.btn, styles.btnSecondary]} onPress={() => setShareVisible(true)}>
+          <Text style={styles.btnSecText}>📤 Share Results</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.btn, styles.btnSecondary, saved && styles.btnSaved]} onPress={saved ? null : saveToStats}>
-          <Text style={styles.btnSecText}>{saved ? '✓ Stats Saved' : `💾 Save to Lifetime Stats${!pro ? ' 🔒' : ''}`}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.btn} onPress={newRound}>
-          <Text style={styles.btnText}>⛳ New Round</Text>
+        {!readOnly && (
+          <TouchableOpacity style={[styles.btn, styles.btnSecondary, saved && styles.btnSaved]} onPress={saved ? null : saveToStats}>
+            <Text style={styles.btnSecText}>{saved ? '✓ Stats Saved' : `💾 Save to Lifetime Stats${!pro ? ' 🔒' : ''}`}</Text>
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity style={styles.btn} onPress={readOnly ? onClose : newRound}>
+          <Text style={styles.btnText}>{readOnly ? '← Close' : '⛳ New Round'}</Text>
         </TouchableOpacity>
       </ScrollView>
 
@@ -388,13 +646,29 @@ const styles = StyleSheet.create({
 
   // Bean totals
   row:    { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.white, borderRadius: radius.md, padding: spacing.md, marginBottom: spacing.xs, ...shadow.sm },
-  name:   { flex: 1, fontSize: 16, fontWeight: '700', color: colors.textDark },
+  name:   { flex: 1, minWidth: 0, fontSize: 16, fontWeight: '700', color: colors.textDark },
   val:    { fontSize: 15, fontWeight: '800', color: colors.green, marginLeft: spacing.sm },
   neg:    { color: colors.red },
 
+  // Math breakdown
+  mathToggle:        { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: spacing.xs, marginBottom: spacing.xs },
+  mathToggleText:    { fontSize: 13, fontWeight: '700', color: colors.green },
+  mathToggleChevron: { fontSize: 10, color: colors.green },
+  mathCard:          { backgroundColor: colors.white, borderRadius: radius.md, padding: spacing.md, marginBottom: spacing.sm, borderWidth: 0.5, borderColor: colors.border, ...shadow.sm },
+  mathIntro:         { fontSize: 13, color: colors.textMid, marginBottom: spacing.xs, lineHeight: 18 },
+  mathFormulaHeader: { fontSize: 12, fontWeight: '700', color: colors.textDark, marginBottom: spacing.xs },
+  mathDivider:       { height: 1, backgroundColor: colors.border, marginVertical: spacing.xs },
+  mathRow:           { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 },
+  mathLabel:         { fontSize: 13, color: colors.textMid, fontWeight: '600' },
+  mathValue:         { fontSize: 13, color: colors.textDark, fontWeight: '800' },
+  mathPlayerRow:     { paddingVertical: 4 },
+  mathPlayerName:    { fontSize: 13, fontWeight: '800', color: colors.textDark },
+  mathFormula:       { fontSize: 12, color: colors.textMid, marginTop: 1, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
+  mathNote:          { fontSize: 11, color: colors.textLight, marginTop: spacing.sm, fontStyle: 'italic', lineHeight: 15 },
+
   // Payment cards
   paymentCard:      { backgroundColor: colors.white, borderRadius: radius.md, padding: spacing.md, marginBottom: spacing.sm, flexDirection: 'row', alignItems: 'center', borderLeftWidth: 4, borderLeftColor: colors.gold, ...shadow.md },
-  paymentPlayer:    { flex: 1 },
+  paymentPlayer:    { flex: 1, minWidth: 0 },
   paymentName:      { fontSize: 17, fontWeight: '900', color: colors.textDark, letterSpacing: -0.3 },
   paymentTeam:      { fontSize: 11, color: colors.textMid, fontWeight: '600', marginTop: 1 },
   paymentRole:      { fontSize: 10, color: colors.textLight, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6, marginTop: 3 },
@@ -407,17 +681,6 @@ const styles = StyleSheet.create({
   allSquareEmoji: { fontSize: 44, marginBottom: spacing.sm },
   allSquare:      { fontSize: 20, fontWeight: '900', color: colors.green },
   allSquareSub:   { fontSize: 14, color: colors.textLight, marginTop: 6 },
-
-  // Chip-off
-  chipOffCard:     { backgroundColor: colors.white, borderRadius: radius.md, borderWidth: 2, borderColor: colors.gold, padding: spacing.md, marginBottom: spacing.sm, ...shadow.sm },
-  chipOffTitle:    { fontSize: 14, fontWeight: '700', color: colors.textDark, marginBottom: spacing.sm },
-  chipOffRow:      { marginBottom: spacing.sm },
-  chipOffLabel:    { fontSize: 13, fontWeight: '600', color: colors.textMid, marginBottom: 8 },
-  chipOffPlayers:  { flexDirection: 'row', gap: spacing.xs, flexWrap: 'wrap' },
-  chipOffBtn:      { flex: 1, minWidth: 64, paddingVertical: 13, borderRadius: radius.sm, backgroundColor: colors.green, alignItems: 'center', ...shadow.green },
-  chipOffBtnText:  { color: colors.white, fontWeight: '800', fontSize: 14 },
-  chipOffVoid:     { marginTop: spacing.sm, alignItems: 'center', paddingTop: spacing.sm, borderTopWidth: 0.5, borderTopColor: colors.border },
-  chipOffVoidText: { color: colors.textLight, fontSize: 13, fontWeight: '600' },
 
   // Wagers
   bold:        { fontWeight: '700' },
@@ -436,6 +699,13 @@ const styles = StyleSheet.create({
   nassauLegStatus:  { fontSize: 17, fontWeight: '800', color: colors.textDark },
   nassauLegPlayers: { gap: 4 },
   nassauLegPlayer:  { fontSize: 15, fontWeight: '700', color: colors.textDark },
+
+  // Active bets ledger (base + presses, bet-by-bet)
+  nassauBetRow:        { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 3 },
+  nassauBetRowLabel:   { flex: 1, minWidth: 0, fontSize: 13, fontWeight: '600', color: colors.textMid, marginRight: spacing.sm },
+  nassauBetRowAmt:      { fontSize: 13, fontWeight: '800', color: colors.textDark },
+  nassauBetRowTotal:    { borderTopWidth: 1, borderTopColor: colors.border, marginTop: 4, paddingTop: 6 },
+  nassauBetRowTotalLabel:{ fontSize: 12, fontWeight: '800', color: colors.textMid, textTransform: 'uppercase', letterSpacing: 0.5 },
 
   // Confirm modal
   confirmOverlay:         { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', alignItems: 'center', padding: spacing.xl },
