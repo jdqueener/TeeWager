@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
 import { pushCourses } from './cloudSync';
+import { formatCourseTitle } from './courseTitle';
 
 const API_KEY  = 'FRXWXF5EXNPQJEIM7VOFO746SA';
 const BASE_URL = 'https://api.golfcourseapi.com/v1';
@@ -56,7 +57,7 @@ export async function getCourseDetails(courseId, teeName) {
 function normalizeCourseList(courses) {
   return courses.map(c => ({
     id:    String(c.id),
-    name:  [c.club_name, c.course_name].filter(Boolean).join(' — ') || 'Unknown',
+    name:  formatCourseTitle(c.club_name, c.course_name) || 'Unknown',
     city:  c.location?.city  ?? '',
     state: c.location?.state ?? '',
   }));
@@ -77,7 +78,7 @@ function normalizeCourseDetail(course, teeName) {
 
   return {
     id:       String(course.id),
-    name:     [course.club_name, course.course_name].filter(Boolean).join(' — ') || 'Unknown',
+    name:     formatCourseTitle(course.club_name, course.course_name) || 'Unknown',
     tee:      tee.tee_name ?? teeName,
     totalPar: tee.par_total ?? holes.reduce((s, h) => s + h.par, 0),
     holes,

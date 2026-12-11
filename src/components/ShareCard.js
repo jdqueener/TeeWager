@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, Modal, StyleSheet, Platform, Image } from 'react-native';
 import ViewShot from 'react-native-view-shot';
 import { colors, spacing, radius } from '../utils/theme';
+import { formatCourseTitle } from '../utils/courseTitle';
 
 export default function ShareCard({ visible, onClose, players, beanTotals, beanValue, payments, wagers, course }) {
   const shotRef = useRef(null);
@@ -55,7 +56,7 @@ export default function ShareCard({ visible, onClose, players, beanTotals, beanV
               <Text style={styles.header}>TeeWager</Text>
             </View>
             <Text style={styles.sub}>
-              {course?.name ? `${course.name}${course.tee ? ' · ' + course.tee : ''}` : 'Round Results'}
+              {formatCourseTitle(course?.name, '', course?.tee) || 'Round Results'}
             </Text>
             <Text style={styles.date}>{date} · ${beanValue.toFixed(2)}/bean</Text>
 

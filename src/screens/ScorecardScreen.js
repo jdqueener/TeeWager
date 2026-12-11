@@ -7,6 +7,7 @@ import { useGame } from '../context/GameContext';
 import { isParAllowed, getEffectiveValue, beanLabel, getEffectiveBeanValue, netDollarsForPlayer, netDollarsBeansScramble, beansAtHoleForPlayer, teamAwardedBeansAtHoleForScrambleTeam, TEAM_SCRAMBLE_INDIVIDUAL_BEAN_IDS } from '../utils/beans';
 import { canPressTeam, activeLegStatusTeam, teamBestBall, canPressLeg, activeLegStatus, canPressPair, legStandings } from '../utils/nassau';
 import { teamShortName, teamPlayerNames } from '../utils/teams';
+import { formatCourseTitle } from '../utils/courseTitle';
 import { colors, spacing, radius, shadow } from '../utils/theme';
 import ProBanner from '../components/ProBanner';
 import PaywallModal from '../components/PaywallModal';
@@ -483,8 +484,7 @@ export default function ScorecardScreen() {
   const visibleBeans = activeBeans.filter(b => isParAllowed(b, par) && !AUTO_BEANS.has(b.id));
   const dimmedBeans  = activeBeans.filter(b => !isParAllowed(b, par) && !AUTO_BEANS.has(b.id));
 
-  const courseName = course?.name ?? '';
-  const teeLabel   = course?.tee ? ` · ${course.tee}` : '';
+  const courseTitle = formatCourseTitle(course?.name, '', course?.tee);
 
   return (
     <View style={styles.root}>
@@ -962,8 +962,8 @@ export default function ScorecardScreen() {
       ) : (
         /* ── GRID MODE ────────────────────────────────────────────────── */
         <ScrollView contentContainerStyle={styles.gridContent}>
-          {courseName ? (
-            <Text style={styles.gridTitle}>{courseName}{teeLabel}</Text>
+          {courseTitle ? (
+            <Text style={styles.gridTitle}>{courseTitle}</Text>
           ) : null}
 
           <GridHalf label="OUT" holes={front} rows={gridRows} holeOffset={holeOffset}

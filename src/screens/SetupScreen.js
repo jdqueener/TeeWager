@@ -16,6 +16,7 @@ import OnboardingScreen from './OnboardingScreen';
 import QRWelcomeScreen from './QRWelcomeScreen';
 import LastRoundScreen from './LastRoundScreen';
 import { getReferral } from '../utils/referral';
+import { formatCourseTitle } from '../utils/courseTitle';
 import { loadSavedPlayers, savePlayer, deleteSavedPlayer, hasOnboarded, setOnboarded, loadGuestFlag, saveGuestFlag, clearGuestFlag, saveCustomDefs, loadBeanPreferences, saveBeanPreferences } from '../utils/storage';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -571,7 +572,7 @@ export default function SetupScreen() {
   }
 
   const courseLabel = loadedCourse
-    ? `${loadedCourse.name} · ${loadedCourse.tee} · Par ${loadedCourse.totalPar}`
+    ? [formatCourseTitle(loadedCourse.name, '', loadedCourse.tee), `Par ${loadedCourse.totalPar}`].filter(Boolean).join(' · ')
     : selectedCourse
     ? `${selectedCourse.name} — selecting tee…`
     : null;
@@ -595,7 +596,7 @@ export default function SetupScreen() {
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.lastRoundTitle}>View Last Round</Text>
               <Text style={styles.lastRoundSub} numberOfLines={1}>
-                {lastRound.course?.name || `${lastRound.players?.length || 0} players`} · {lastRound.holeCount || 18} holes
+                {formatCourseTitle(lastRound.course?.name, '', '') || `${lastRound.players?.length || 0} players`} · {lastRound.holeCount || 18} holes
               </Text>
             </View>
             <Text style={styles.lastRoundChevron}>›</Text>
