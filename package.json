@@ -38,7 +38,7 @@
   },
   "private": true,
   "devDependencies": {
-    "@babel/preset-env": "^8.1.5",
+    "@babel/preset-env": "^7.29.17",
     "jest": "^29.7.0",
     "sharp": "^0.35.3"
   },
@@ -53,7 +53,16 @@
         {
           "configFile": false,
           "babelrc": false,
-          "presets": [["@babel/preset-env", { "targets": { "node": "current" } }]]
+          "presets": [
+            [
+              "@babel/preset-env",
+              {
+                "targets": {
+                  "node": "current"
+                }
+              }
+            ]
+          ]
         }
       ]
     }
