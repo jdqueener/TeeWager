@@ -267,6 +267,7 @@
       <button class="add-partner-btn" onclick="openAddModal()">+ Add Partner</button>
       <button class="import-btn" onclick="openBulkModal()">⬆ Bulk Import</button>
       <button class="import-btn" onclick="openQRSheetModal()" style="border-color:#B8860B;color:#B8860B;">🖨 Print QR Sheet</button>
+      <button class="import-btn" onclick="openLabelPrintModal()" style="border-color:#1A4A2E;color:#1A4A2E;">🏷️ Label Printing</button>
       <button class="import-btn" onclick="openOutreachModal()" style="border-color:#6D28D9;color:#6D28D9;">📬 Outreach</button>
     </div>
 
@@ -587,6 +588,56 @@
     <div class="modal-actions">
       <button type="button" class="modal-cancel" onclick="closeQRSheetModal()">Cancel</button>
       <button type="button" class="modal-submit" onclick="printQRStickers()">🏷️ Print QR stickers</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Label Printing Modal ── -->
+<div class="modal-overlay" id="labelprint-modal">
+  <div class="modal" style="max-width:920px;">
+    <h3>Label Printing</h3>
+    <p class="modal-sub">Select courses and quantities, pick an Avery template and starting position, then generate a print-ready PDF. Each QR is pulled from the course's existing referral code — print at Actual Size / 100% scale.</p>
+
+    <div class="modal-grid-2" style="margin-bottom:16px;">
+      <div class="modal-field">
+        <label>Label template</label>
+        <select id="labelprint-template" onchange="onLabelPrintTemplateChange()">
+          <option value="small">Small — Avery 94280 (1.5"×1.75", 25/sheet)</option>
+          <option value="yard">Yard Sign — Avery 94257 (5"×6", 2/sheet)</option>
+        </select>
+      </div>
+      <div class="modal-field">
+        <label>Starting position (for a partially-used sheet)</label>
+        <div id="labelprint-startpos-grid"></div>
+      </div>
+    </div>
+
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+      <button type="button" onclick="labelPrintSelectAll(true)" style="padding:6px 14px;border:1.5px solid #E0E0D8;border-radius:6px;background:#fff;font-size:13px;font-weight:600;cursor:pointer;">Select all</button>
+      <button type="button" onclick="labelPrintSelectAll(false)" style="padding:6px 14px;border:1.5px solid #E0E0D8;border-radius:6px;background:#fff;font-size:13px;font-weight:600;cursor:pointer;">Deselect all</button>
+      <span style="font-size:13px;color:#888;margin-left:4px;"><span id="labelprint-total-count">0</span> labels selected</span>
+    </div>
+
+    <div id="labelprint-list" style="max-height:240px;overflow-y:auto;border:1.5px solid #E0E0D8;border-radius:10px;background:#fff;margin-bottom:16px;"></div>
+
+    <div class="modal-grid-2" style="margin-bottom:8px;">
+      <div class="modal-field">
+        <label>Printer alignment — horizontal (mm)</label>
+        <input type="number" id="labelprint-calib-x" step="0.1" value="0" onchange="saveLabelPrintCalibration()" />
+      </div>
+      <div class="modal-field">
+        <label>Printer alignment — vertical (mm)</label>
+        <input type="number" id="labelprint-calib-y" step="0.1" value="0" onchange="saveLabelPrintCalibration()" />
+      </div>
+    </div>
+    <p class="modal-sub" style="margin-bottom:16px;">Saved separately per template. Run a test alignment sheet first and adjust here if labels print off-center.</p>
+
+    <div id="labelprint-preview"></div>
+
+    <div class="modal-actions">
+      <button type="button" class="modal-cancel" onclick="closeLabelPrintModal()">Cancel</button>
+      <button type="button" class="modal-cancel" onclick="printLabelAlignmentTest()">📐 Test alignment sheet</button>
+      <button type="button" id="labelprint-generate-btn" class="modal-submit" onclick="generateLabelPrintPDF()">⬇ Generate PDF</button>
     </div>
   </div>
 </div>
@@ -1211,35 +1262,76 @@ function downloadLabeledQR(refCode, qrUrl, courseName, profile = 'small') {
   img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
 }
 
-// Avery Presta 94257 — 5"W x 6"H yard sign labels, two per 8.5"x11" sheet,
-// die-cut as landscape 6"W x 5"H cells (1.25" left/right margin, 0.5" top/
-// bottom margin, no gap between the two rows). The finished label reads
-// portrait, so our portrait artwork gets rotated 90° to match the sheet's
-// cell orientation — a plain canvas-to-canvas transpose (no resampling),
-// so the QR itself is never stretched or resized. Both cells get the same
-// course's label — this is a single-course "print 2 of this sign" action,
-// not a 2-up batch of different courses.
-const YARD_SHEET = {
-  width: 8.5, height: 11,
-  cellWidth: 6, cellHeight: 5,
-  marginX: 1.25, marginY: 0.5,
+// Single source of truth for both Avery sheet geometries, shared by the
+// single-course quick downloads below and the multi-course Label Printing
+// section. Margins/pitches are Avery's own published values for each SKU —
+// never estimated. Position index is 0-based, row-major (left-to-right,
+// top-to-bottom), matching how a person reads a partially-peeled sheet.
+const SHEET_LAYOUTS = {
+  // Avery 94280 — 1.5"W x 1.75"H, 25 per 8.5"x11" sheet (5 cols x 5 rows),
+  // die-cut in the same portrait orientation the artwork already renders
+  // in, so this needs no rotation.
+  small: {
+    label: 'Small — Avery 94280 (1.5"×1.75", 25/sheet)',
+    pageWidth: 8.5, pageHeight: 11,
+    cols: 5, rows: 5,
+    cellWidth: 1.5, cellHeight: 1.75,
+    marginX: 0.375, marginY: 1.0,
+    pitchX: 1.5625, pitchY: 1.8125,
+    rotate: false,
+  },
+  // Avery 94257 — 5"W x 6"H finished label, 2 per 8.5"x11" sheet, die-cut
+  // as landscape 6"W x 5"H cells (1.25" left/right margin, 0.5" top/bottom
+  // margin, no gap between the two rows). The finished label reads
+  // portrait, so the portrait artwork gets rotated 90° to match the
+  // sheet's cell orientation — a plain canvas-to-canvas transpose (no
+  // resampling), so the QR itself is never stretched or resized.
+  yard: {
+    label: 'Yard Sign — Avery 94257 (5"×6", 2/sheet)',
+    pageWidth: 8.5, pageHeight: 11,
+    cols: 1, rows: 2,
+    cellWidth: 6, cellHeight: 5,
+    marginX: 1.25, marginY: 0.5,
+    pitchX: 0, pitchY: 5,
+    rotate: true,
+  },
 };
 
+function sheetPositionCount(layout) {
+  return layout.cols * layout.rows;
+}
+
+function sheetCellRect(layout, index) {
+  const row = Math.floor(index / layout.cols);
+  const col = index % layout.cols;
+  return {
+    x: layout.marginX + col * layout.pitchX,
+    y: layout.marginY + row * layout.pitchY,
+    w: layout.cellWidth,
+    h: layout.cellHeight,
+  };
+}
+
+function rotateCanvas90(canvas) {
+  const rotated = document.createElement('canvas');
+  rotated.width = canvas.height;
+  rotated.height = canvas.width;
+  const rctx = rotated.getContext('2d');
+  rctx.imageSmoothingEnabled = false;
+  rctx.translate(rotated.width, 0);
+  rctx.rotate(Math.PI / 2);
+  rctx.drawImage(canvas, 0, 0);
+  return rotated;
+}
+
 function downloadYardSignPDF(refCode, qrUrl, courseName) {
+  const layout = SHEET_LAYOUTS.yard;
   const { apiSize } = QR_LABEL_PROFILES.yard;
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
     const portrait = buildLabelCanvas(img, 'yard', courseName);
-
-    const rotated = document.createElement('canvas');
-    rotated.width = portrait.height;
-    rotated.height = portrait.width;
-    const rctx = rotated.getContext('2d');
-    rctx.imageSmoothingEnabled = false;
-    rctx.translate(rotated.width, 0);
-    rctx.rotate(Math.PI / 2);
-    rctx.drawImage(portrait, 0, 0);
+    const rotated = rotateCanvas90(portrait);
 
     let dataUrl;
     try {
@@ -1254,9 +1346,11 @@ function downloadYardSignPDF(refCode, qrUrl, courseName) {
       return;
     }
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ unit: 'in', format: [YARD_SHEET.width, YARD_SHEET.height], orientation: 'portrait' });
-    doc.addImage(dataUrl, 'PNG', YARD_SHEET.marginX, YARD_SHEET.marginY, YARD_SHEET.cellWidth, YARD_SHEET.cellHeight, undefined, 'SLOW');
-    doc.addImage(dataUrl, 'PNG', YARD_SHEET.marginX, YARD_SHEET.marginY + YARD_SHEET.cellHeight, YARD_SHEET.cellWidth, YARD_SHEET.cellHeight, undefined, 'SLOW');
+    const doc = new jsPDF({ unit: 'in', format: [layout.pageWidth, layout.pageHeight], orientation: 'portrait' });
+    for (let i = 0; i < sheetPositionCount(layout); i++) {
+      const rect = sheetCellRect(layout, i);
+      doc.addImage(dataUrl, 'PNG', rect.x, rect.y, rect.w, rect.h, undefined, 'SLOW');
+    }
     doc.save(`teewager-yardsign-${refCode}.pdf`);
   };
   img.onerror = () => alert('Could not generate the QR image. Please try again.');
@@ -1269,22 +1363,8 @@ function downloadDrawerYardSignPDF() {
   downloadYardSignPDF(refCode, qrUrl, currentDrawerPartner.course_name);
 }
 
-// Avery 94280 — 1.5"W x 1.75"H small labels, 25 per 8.5"x11" sheet (5 cols
-// x 5 rows), die-cut in the same portrait orientation the artwork already
-// renders in, so unlike the yard sign this needs no rotation. Margins/gaps
-// are Avery's own published values; cell position = margin + index * pitch
-// (pitch = label size + gap), per sheet. Fills the whole sheet with this
-// one course's label — same "print a full sheet of this sign" intent as
-// the yard sign PDF.
-const SMALL_SHEET = {
-  width: 8.5, height: 11,
-  cellWidth: 1.5, cellHeight: 1.75,
-  marginX: 0.375, marginY: 1.0,
-  pitchX: 1.5625, pitchY: 1.8125,
-  cols: 5, rows: 5,
-};
-
 function downloadSmallSignPDF(refCode, qrUrl, courseName) {
+  const layout = SHEET_LAYOUTS.small;
   const { apiSize } = QR_LABEL_PROFILES.small;
   const img = new Image();
   img.crossOrigin = 'anonymous';
@@ -1304,13 +1384,10 @@ function downloadSmallSignPDF(refCode, qrUrl, courseName) {
       return;
     }
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ unit: 'in', format: [SMALL_SHEET.width, SMALL_SHEET.height], orientation: 'portrait' });
-    for (let row = 0; row < SMALL_SHEET.rows; row++) {
-      for (let col = 0; col < SMALL_SHEET.cols; col++) {
-        const x = SMALL_SHEET.marginX + col * SMALL_SHEET.pitchX;
-        const y = SMALL_SHEET.marginY + row * SMALL_SHEET.pitchY;
-        doc.addImage(dataUrl, 'PNG', x, y, SMALL_SHEET.cellWidth, SMALL_SHEET.cellHeight, undefined, 'SLOW');
-      }
+    const doc = new jsPDF({ unit: 'in', format: [layout.pageWidth, layout.pageHeight], orientation: 'portrait' });
+    for (let i = 0; i < sheetPositionCount(layout); i++) {
+      const rect = sheetCellRect(layout, i);
+      doc.addImage(dataUrl, 'PNG', rect.x, rect.y, rect.w, rect.h, undefined, 'SLOW');
     }
     doc.save(`teewager-smallsign-${refCode}.pdf`);
   };
@@ -1322,6 +1399,258 @@ function downloadDrawerSmallSignPDF() {
   const refCode = currentDrawerPartner.referral_code;
   const qrUrl   = `https://www.teewager.io/app?ref=${refCode}`;
   downloadSmallSignPDF(refCode, qrUrl, currentDrawerPartner.course_name);
+}
+
+// ── Label Printing (multi-course, multi-page, calibrated) ─────────────────────
+const LABEL_CALIBRATION_KEY = 'teewager_label_calibration';
+let labelPrintStartIndex = 0;
+
+function loadLabelCalibration(template) {
+  try {
+    const all = JSON.parse(localStorage.getItem(LABEL_CALIBRATION_KEY) || '{}');
+    return all[template] || { x: 0, y: 0 };
+  } catch (e) {
+    return { x: 0, y: 0 };
+  }
+}
+
+function saveLabelPrintCalibration() {
+  const template = document.getElementById('labelprint-template').value;
+  const x = parseFloat(document.getElementById('labelprint-calib-x').value) || 0;
+  const y = parseFloat(document.getElementById('labelprint-calib-y').value) || 0;
+  let all = {};
+  try { all = JSON.parse(localStorage.getItem(LABEL_CALIBRATION_KEY) || '{}'); } catch (e) {}
+  all[template] = { x, y };
+  localStorage.setItem(LABEL_CALIBRATION_KEY, JSON.stringify(all));
+}
+
+function loadLabelPrintCalibrationIntoInputs() {
+  const template = document.getElementById('labelprint-template').value;
+  const c = loadLabelCalibration(template);
+  document.getElementById('labelprint-calib-x').value = c.x;
+  document.getElementById('labelprint-calib-y').value = c.y;
+}
+
+function openLabelPrintModal() {
+  const list = document.getElementById('labelprint-list');
+  list.innerHTML = allPartners.map(p => `
+    <label style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid #F0F0EB;">
+      <input type="checkbox" class="labelprint-check" value="${esc(p.id)}"
+        onchange="onLabelPrintRowToggle(this); updateLabelPrintPreview();"
+        style="width:16px;height:16px;accent-color:#1A4A2E;flex-shrink:0;" />
+      <div style="flex:1;min-width:0;">
+        <div style="font-size:14px;font-weight:700;">${esc(p.course_name)}</div>
+        <div style="font-size:12px;color:#888;">${esc(p.city||'')}${p.city&&p.state?', ':''}${esc(p.state||'')} &nbsp;·&nbsp; <span style="font-family:monospace;">${esc(p.referral_code||'')}</span></div>
+      </div>
+      <input type="number" class="labelprint-qty" data-id="${esc(p.id)}" min="1" value="1" disabled
+        style="width:60px;padding:6px 8px;border:1.5px solid #E0E0D8;border-radius:6px;font-size:13px;text-align:center;"
+        onchange="updateLabelPrintPreview()" />
+    </label>`).join('');
+
+  document.getElementById('labelprint-template').value = 'small';
+  labelPrintStartIndex = 0;
+  loadLabelPrintCalibrationIntoInputs();
+  renderLabelPrintStartPosGrid();
+  updateLabelPrintPreview();
+  document.getElementById('labelprint-modal').classList.add('open');
+}
+
+function closeLabelPrintModal() {
+  document.getElementById('labelprint-modal').classList.remove('open');
+}
+
+function onLabelPrintRowToggle(checkbox) {
+  const qtyInput = checkbox.closest('label').querySelector('.labelprint-qty');
+  qtyInput.disabled = !checkbox.checked;
+  if (checkbox.checked && (!qtyInput.value || qtyInput.value < 1)) qtyInput.value = 1;
+}
+
+function labelPrintSelectAll(val) {
+  document.querySelectorAll('.labelprint-check').forEach(c => {
+    c.checked = val;
+    onLabelPrintRowToggle(c);
+  });
+  updateLabelPrintPreview();
+}
+
+function onLabelPrintTemplateChange() {
+  loadLabelPrintCalibrationIntoInputs();
+  labelPrintStartIndex = 0;
+  renderLabelPrintStartPosGrid();
+  updateLabelPrintPreview();
+}
+
+function renderLabelPrintStartPosGrid() {
+  const layout = SHEET_LAYOUTS[document.getElementById('labelprint-template').value];
+  const count = sheetPositionCount(layout);
+  const grid = document.getElementById('labelprint-startpos-grid');
+  grid.style.display = 'grid';
+  grid.style.gridTemplateColumns = `repeat(${layout.cols}, 28px)`;
+  grid.style.gap = '4px';
+  grid.innerHTML = Array.from({ length: count }, (_, i) => `
+    <button type="button" class="labelprint-startpos-cell" data-index="${i}" onclick="setLabelPrintStartIndex(${i})"
+      style="width:28px;height:28px;border:1.5px solid #E0E0D8;border-radius:4px;background:#fff;font-size:10px;color:#888;cursor:pointer;padding:0;">${i+1}</button>
+  `).join('');
+  highlightLabelPrintStartPos();
+}
+
+function setLabelPrintStartIndex(i) {
+  labelPrintStartIndex = i;
+  highlightLabelPrintStartPos();
+  updateLabelPrintPreview();
+}
+
+function highlightLabelPrintStartPos() {
+  document.querySelectorAll('.labelprint-startpos-cell').forEach(btn => {
+    const idx = Number(btn.dataset.index);
+    if (idx < labelPrintStartIndex) {
+      btn.style.background = '#F0F0EB'; btn.style.color = '#bbb'; btn.style.borderColor = '#E0E0D8';
+    } else if (idx === labelPrintStartIndex) {
+      btn.style.background = '#1A4A2E'; btn.style.color = '#fff'; btn.style.borderColor = '#1A4A2E';
+    } else {
+      btn.style.background = '#fff'; btn.style.color = '#888'; btn.style.borderColor = '#E0E0D8';
+    }
+  });
+}
+
+function buildLabelPrintQueue() {
+  const rows = [...document.querySelectorAll('.labelprint-check:checked')];
+  const queue = [];
+  rows.forEach(c => {
+    const partner = allPartners.find(p => p.id === c.value);
+    if (!partner) return;
+    const qtyInput = c.closest('label').querySelector('.labelprint-qty');
+    const qty = Math.max(1, parseInt(qtyInput.value, 10) || 1);
+    for (let i = 0; i < qty; i++) queue.push(partner);
+  });
+  return queue;
+}
+
+// Flattens the selected courses/quantities into one ordered list of sheet
+// positions: labelPrintStartIndex leading blanks (skipping already-used
+// positions on a partially-used sheet) apply only to the first page, then
+// the queue fills every remaining position in order — mixing different
+// courses on the same sheet — and the list is padded to a whole number of
+// sheets so trailing positions are left blank rather than omitted.
+function buildLabelPrintSlots() {
+  const template = document.getElementById('labelprint-template').value;
+  const layout = SHEET_LAYOUTS[template];
+  const perSheet = sheetPositionCount(layout);
+  const queue = buildLabelPrintQueue();
+
+  const slots = [];
+  for (let i = 0; i < labelPrintStartIndex; i++) slots.push(null);
+  queue.forEach(p => slots.push(p));
+  while (slots.length % perSheet !== 0) slots.push(null);
+
+  return { template, layout, perSheet, queue, slots, pageCount: Math.max(1, slots.length / perSheet) };
+}
+
+function updateLabelPrintPreview() {
+  const { layout, queue, perSheet, slots, pageCount } = buildLabelPrintSlots();
+  document.getElementById('labelprint-total-count').textContent = queue.length;
+
+  let html = `<div style="font-size:12px;color:#888;margin-bottom:8px;">${pageCount} sheet${pageCount!==1?'s':''} · ${esc(layout.label)}</div>`;
+  for (let page = 0; page < pageCount; page++) {
+    html += `<div style="font-size:11px;font-weight:700;color:#1A4A2E;margin:10px 0 4px;">Sheet ${page+1} of ${pageCount}</div>`;
+    html += `<div style="display:grid;grid-template-columns:repeat(${layout.cols}, 1fr);gap:4px;max-width:${layout.cols*90}px;">`;
+    for (let i = 0; i < perSheet; i++) {
+      const p = slots[page*perSheet + i];
+      html += `<div style="aspect-ratio:${layout.cellWidth}/${layout.cellHeight};border:1px dashed #ccc;border-radius:4px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;color:${p?'#1A4A2E':'#ccc'};padding:2px;overflow:hidden;">${p ? esc(p.course_name) : '—'}</div>`;
+    }
+    html += `</div>`;
+  }
+  document.getElementById('labelprint-preview').innerHTML = html;
+}
+
+function loadQrImage(qrUrl, apiSize) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('QR image failed to load'));
+    img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+  });
+}
+
+async function buildLabelDataUrlForPartner(partner, template, layout) {
+  const { apiSize } = QR_LABEL_PROFILES[template];
+  const qrUrl = `https://www.teewager.io/app?ref=${partner.referral_code}`;
+  const img = await loadQrImage(qrUrl, apiSize);
+  const canvas = buildLabelCanvas(img, template, partner.course_name);
+  const finalCanvas = layout.rotate ? rotateCanvas90(canvas) : canvas;
+  return finalCanvas.toDataURL('image/png');
+}
+
+function getLabelPrintCalibrationInches() {
+  return {
+    x: (parseFloat(document.getElementById('labelprint-calib-x').value) || 0) / 25.4,
+    y: (parseFloat(document.getElementById('labelprint-calib-y').value) || 0) / 25.4,
+  };
+}
+
+async function generateLabelPrintPDF() {
+  const { template, layout, perSheet, queue, slots, pageCount } = buildLabelPrintSlots();
+  if (!queue.length) { alert('Select at least one course.'); return; }
+  if (!window.jspdf) { alert('PDF library failed to load. Check your connection and try again.'); return; }
+
+  const btn = document.getElementById('labelprint-generate-btn');
+  const origText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Generating…';
+
+  try {
+    const dataUrlById = {};
+    for (const p of slots) {
+      if (!p || dataUrlById[p.id]) continue;
+      dataUrlById[p.id] = await buildLabelDataUrlForPartner(p, template, layout);
+    }
+
+    const calib = getLabelPrintCalibrationInches();
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'in', format: [layout.pageWidth, layout.pageHeight], orientation: 'portrait' });
+    for (let page = 0; page < pageCount; page++) {
+      if (page > 0) doc.addPage([layout.pageWidth, layout.pageHeight], 'portrait');
+      for (let i = 0; i < perSheet; i++) {
+        const p = slots[page * perSheet + i];
+        if (!p) continue;
+        const rect = sheetCellRect(layout, i);
+        doc.addImage(dataUrlById[p.id], 'PNG', rect.x + calib.x, rect.y + calib.y, rect.w, rect.h, undefined, 'SLOW');
+      }
+    }
+    doc.save(`teewager-labels-${template}-${Date.now()}.pdf`);
+  } catch (e) {
+    alert('Could not generate the label PDF: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = origText;
+  }
+}
+
+// A blank grid of cell outlines + position numbers, meant to be printed on
+// plain paper (never real label stock) and held up to a blank Avery sheet
+// to confirm the printer's feed lines up before running a real job —
+// production PDFs from generateLabelPrintPDF() never carry these outlines.
+function printLabelAlignmentTest() {
+  const template = document.getElementById('labelprint-template').value;
+  const layout = SHEET_LAYOUTS[template];
+  if (!window.jspdf) { alert('PDF library failed to load. Check your connection and try again.'); return; }
+
+  const calib = getLabelPrintCalibrationInches();
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'in', format: [layout.pageWidth, layout.pageHeight], orientation: 'portrait' });
+  doc.setDrawColor(26, 74, 46);
+  doc.setLineWidth(0.01);
+  doc.setFontSize(8);
+  doc.setTextColor(26, 74, 46);
+  for (let i = 0; i < sheetPositionCount(layout); i++) {
+    const rect = sheetCellRect(layout, i);
+    const x = rect.x + calib.x;
+    const y = rect.y + calib.y;
+    doc.rect(x, y, rect.w, rect.h);
+    doc.text(String(i + 1), x + 0.08, y + 0.16);
+  }
+  doc.save(`teewager-alignment-test-${template}.pdf`);
 }
 
 async function clearRegistered() {
