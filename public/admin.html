@@ -637,6 +637,7 @@
     <div class="modal-actions">
       <button type="button" class="modal-cancel" onclick="closeLabelPrintModal()">Cancel</button>
       <button type="button" class="modal-cancel" onclick="printLabelAlignmentTest()">📐 Test alignment sheet</button>
+      <button type="button" id="labelprint-print-btn" class="modal-cancel" onclick="printLabelPrintPDF()">🖨️ Print</button>
       <button type="button" id="labelprint-generate-btn" class="modal-submit" onclick="generateLabelPrintPDF()">⬇ Generate PDF</button>
     </div>
   </div>
@@ -1596,42 +1597,91 @@ function getLabelPrintCalibrationInches() {
   };
 }
 
-async function generateLabelPrintPDF() {
+// Shared by both the download and direct-print actions below so the two
+// never drift: builds the full jsPDF document (every page, every course's
+// artwork, calibration applied) without deciding what happens to it.
+async function buildLabelPrintDoc() {
   const { template, layout, perSheet, queue, slots, pageCount } = buildLabelPrintSlots();
-  if (!queue.length) { alert('Select at least one course.'); return; }
-  if (!window.jspdf) { alert('PDF library failed to load. Check your connection and try again.'); return; }
+  if (!queue.length) { alert('Select at least one course.'); return null; }
+  if (!window.jspdf) { alert('PDF library failed to load. Check your connection and try again.'); return null; }
 
-  const btn = document.getElementById('labelprint-generate-btn');
+  const dataUrlById = {};
+  for (const p of slots) {
+    if (!p || dataUrlById[p.id]) continue;
+    dataUrlById[p.id] = await buildLabelDataUrlForPartner(p, template, layout);
+  }
+
+  const calib = getLabelPrintCalibrationInches();
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'in', format: [layout.pageWidth, layout.pageHeight], orientation: 'portrait' });
+  for (let page = 0; page < pageCount; page++) {
+    if (page > 0) doc.addPage([layout.pageWidth, layout.pageHeight], 'portrait');
+    for (let i = 0; i < perSheet; i++) {
+      const p = slots[page * perSheet + i];
+      if (!p) continue;
+      const rect = sheetCellRect(layout, i);
+      doc.addImage(dataUrlById[p.id], 'PNG', rect.x + calib.x, rect.y + calib.y, rect.w, rect.h, undefined, 'SLOW');
+    }
+  }
+  return { doc, template };
+}
+
+async function withLabelPrintButton(btnId, busyText, fn) {
+  const btn = document.getElementById(btnId);
   const origText = btn.textContent;
   btn.disabled = true;
-  btn.textContent = 'Generating…';
-
+  btn.textContent = busyText;
   try {
-    const dataUrlById = {};
-    for (const p of slots) {
-      if (!p || dataUrlById[p.id]) continue;
-      dataUrlById[p.id] = await buildLabelDataUrlForPartner(p, template, layout);
-    }
-
-    const calib = getLabelPrintCalibrationInches();
-    const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ unit: 'in', format: [layout.pageWidth, layout.pageHeight], orientation: 'portrait' });
-    for (let page = 0; page < pageCount; page++) {
-      if (page > 0) doc.addPage([layout.pageWidth, layout.pageHeight], 'portrait');
-      for (let i = 0; i < perSheet; i++) {
-        const p = slots[page * perSheet + i];
-        if (!p) continue;
-        const rect = sheetCellRect(layout, i);
-        doc.addImage(dataUrlById[p.id], 'PNG', rect.x + calib.x, rect.y + calib.y, rect.w, rect.h, undefined, 'SLOW');
-      }
-    }
-    doc.save(`teewager-labels-${template}-${Date.now()}.pdf`);
-  } catch (e) {
-    alert('Could not generate the label PDF: ' + e.message);
+    await fn();
   } finally {
     btn.disabled = false;
     btn.textContent = origText;
   }
+}
+
+async function generateLabelPrintPDF() {
+  await withLabelPrintButton('labelprint-generate-btn', 'Generating…', async () => {
+    try {
+      const result = await buildLabelPrintDoc();
+      if (!result) return;
+      result.doc.save(`teewager-labels-${result.template}-${Date.now()}.pdf`);
+    } catch (e) {
+      alert('Could not generate the label PDF: ' + e.message);
+    }
+  });
+}
+
+// Sends the same PDF straight to the browser's print dialog instead of
+// downloading it first — a loaded, hidden iframe so the browser's native
+// PDF viewer handles the print, falling back to just opening it in a new
+// tab if a browser blocks printing from inside an iframe.
+function printPdfBlob(blob) {
+  const url = URL.createObjectURL(blob);
+  const iframe = document.createElement('iframe');
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  iframe.src = url;
+  iframe.onload = () => {
+    try {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+    } catch (e) {
+      window.open(url, '_blank');
+    }
+    setTimeout(() => { URL.revokeObjectURL(url); iframe.remove(); }, 60000);
+  };
+  document.body.appendChild(iframe);
+}
+
+async function printLabelPrintPDF() {
+  await withLabelPrintButton('labelprint-print-btn', 'Preparing…', async () => {
+    try {
+      const result = await buildLabelPrintDoc();
+      if (!result) return;
+      printPdfBlob(result.doc.output('blob'));
+    } catch (e) {
+      alert('Could not prepare the label print: ' + e.message);
+    }
+  });
 }
 
 // A blank grid of cell outlines + position numbers, meant to be printed on
