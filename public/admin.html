@@ -1233,10 +1233,17 @@ function buildLabelCanvas(img, profile, courseName) {
   ctx.drawImage(img, padding, padding, qrBoxSize, qrBoxSize);
 
   ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
   ctx.fillStyle = '#1A4A2E';
   ctx.font = `700 ${fontSize}px -apple-system, Helvetica, Arial, sans-serif`;
-  const labelHeight = canvasHeight - canvasWidth;
-  ctx.fillText(courseName || '', canvas.width / 2, padding + qrBoxSize + labelHeight / 2 + fontSize * 0.36);
+  // The space below the QR runs from (padding + qrBoxSize) to canvasHeight —
+  // NOT canvasHeight - canvasWidth, which silently drops the bottom
+  // `padding` px (canvasWidth already accounts for padding on both left
+  // AND right, so it's padding px short of padding + qrBoxSize) and was
+  // centering the course name in the wrong, too-small sub-region.
+  const labelTop    = padding + qrBoxSize;
+  const labelHeight = canvasHeight - labelTop;
+  ctx.fillText(courseName || '', canvas.width / 2, labelTop + labelHeight / 2);
   return canvas;
 }
 
