@@ -1272,35 +1272,39 @@ function downloadLabeledQR(refCode, qrUrl, courseName, profile = 'small') {
 
 // Single source of truth for both Avery sheet geometries, shared by the
 // single-course quick downloads below and the multi-course Label Printing
-// section. Margins/pitches are Avery's own published values for each SKU —
-// never estimated. Position index is 0-based, row-major (left-to-right,
-// top-to-bottom), matching how a person reads a partially-peeled sheet.
+// section. All values are PDF points (1in = 72pt), taken directly from
+// TeeWager_Avery_Label_Templates.json (top-left origin, 612x792 page) —
+// not converted from inches, so there's no rounding drift between this
+// code and that measured source. Position index is 0-based, row-major
+// (left-to-right, top-to-bottom), matching how a person reads a
+// partially-peeled sheet.
 const SHEET_LAYOUTS = {
-  // Avery 94280 — 1.5"W x 1.75"H, 25 per 8.5"x11" sheet (5 cols x 5 rows),
-  // die-cut in the same portrait orientation the artwork already renders
-  // in, so this needs no rotation.
+  // Avery T00-2S7 — 1.5"W x 1.75"H, 25 per US Letter sheet (5 cols x 5
+  // rows), die-cut in the same portrait orientation the artwork already
+  // renders in, so this needs no rotation.
   small: {
-    label: 'Small — Avery 94280 (1.5"×1.75", 25/sheet)',
-    pageWidth: 8.5, pageHeight: 11,
+    label: 'Small — Avery T00-2S7 (1.5"×1.75", 25/sheet)',
+    pageWidth: 612, pageHeight: 792,
     cols: 5, rows: 5,
-    cellWidth: 1.5, cellHeight: 1.75,
-    marginX: 0.375, marginY: 1.0,
-    pitchX: 1.5625, pitchY: 1.8125,
+    cellWidth: 108, cellHeight: 126,
+    marginX: 27.36, marginY: 72,
+    pitchX: 112.32, pitchY: 130.32,
     rotate: false,
   },
-  // Avery 94257 — 5"W x 6"H finished label, 2 per 8.5"x11" sheet, die-cut
-  // as landscape 6"W x 5"H cells (1.25" left/right margin, 0.5" top/bottom
-  // margin, no gap between the two rows). The finished label reads
-  // portrait, so the portrait artwork gets rotated 90° to match the
-  // sheet's cell orientation — a plain canvas-to-canvas transpose (no
-  // resampling), so the QR itself is never stretched or resized.
+  // Avery 94257 — 5"W x 6"H finished label, 2 per US Letter sheet,
+  // die-cut as landscape 6"W x 5"H cells. Measured directly from Avery's
+  // own template PDF: the two cells touch at the sheet's center with no
+  // gap (pitchY == cellHeight). The finished label reads portrait, so the
+  // portrait artwork gets rotated 90° to match the sheet's cell
+  // orientation — a plain canvas-to-canvas transpose (no resampling), so
+  // the QR itself is never stretched or resized.
   yard: {
     label: 'Yard Sign — Avery 94257 (5"×6", 2/sheet)',
-    pageWidth: 8.5, pageHeight: 11,
+    pageWidth: 612, pageHeight: 792,
     cols: 1, rows: 2,
-    cellWidth: 6, cellHeight: 5,
-    marginX: 1.25, marginY: 0.5,
-    pitchX: 0, pitchY: 5,
+    cellWidth: 432, cellHeight: 360,
+    marginX: 90, marginY: 36,
+    pitchX: 0, pitchY: 360,
     rotate: true,
   },
 };
@@ -1354,7 +1358,7 @@ function downloadYardSignPDF(refCode, qrUrl, courseName) {
       return;
     }
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ unit: 'in', format: [layout.pageWidth, layout.pageHeight], orientation: 'portrait' });
+    const doc = new jsPDF({ unit: 'pt', format: [layout.pageWidth, layout.pageHeight], orientation: 'portrait' });
     for (let i = 0; i < sheetPositionCount(layout); i++) {
       const rect = sheetCellRect(layout, i);
       doc.addImage(dataUrl, 'PNG', rect.x, rect.y, rect.w, rect.h, undefined, 'SLOW');
@@ -1392,7 +1396,7 @@ function downloadSmallSignPDF(refCode, qrUrl, courseName) {
       return;
     }
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ unit: 'in', format: [layout.pageWidth, layout.pageHeight], orientation: 'portrait' });
+    const doc = new jsPDF({ unit: 'pt', format: [layout.pageWidth, layout.pageHeight], orientation: 'portrait' });
     for (let i = 0; i < sheetPositionCount(layout); i++) {
       const rect = sheetCellRect(layout, i);
       doc.addImage(dataUrl, 'PNG', rect.x, rect.y, rect.w, rect.h, undefined, 'SLOW');
@@ -1590,10 +1594,11 @@ async function buildLabelDataUrlForPartner(partner, template, layout) {
   return finalCanvas.toDataURL('image/png');
 }
 
-function getLabelPrintCalibrationInches() {
+function getLabelPrintCalibrationPt() {
+  const mmToPt = 72 / 25.4;
   return {
-    x: (parseFloat(document.getElementById('labelprint-calib-x').value) || 0) / 25.4,
-    y: (parseFloat(document.getElementById('labelprint-calib-y').value) || 0) / 25.4,
+    x: (parseFloat(document.getElementById('labelprint-calib-x').value) || 0) * mmToPt,
+    y: (parseFloat(document.getElementById('labelprint-calib-y').value) || 0) * mmToPt,
   };
 }
 
@@ -1611,9 +1616,9 @@ async function buildLabelPrintDoc() {
     dataUrlById[p.id] = await buildLabelDataUrlForPartner(p, template, layout);
   }
 
-  const calib = getLabelPrintCalibrationInches();
+  const calib = getLabelPrintCalibrationPt();
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ unit: 'in', format: [layout.pageWidth, layout.pageHeight], orientation: 'portrait' });
+  const doc = new jsPDF({ unit: 'pt', format: [layout.pageWidth, layout.pageHeight], orientation: 'portrait' });
   for (let page = 0; page < pageCount; page++) {
     if (page > 0) doc.addPage([layout.pageWidth, layout.pageHeight], 'portrait');
     for (let i = 0; i < perSheet; i++) {
@@ -1693,11 +1698,11 @@ function printLabelAlignmentTest() {
   const layout = SHEET_LAYOUTS[template];
   if (!window.jspdf) { alert('PDF library failed to load. Check your connection and try again.'); return; }
 
-  const calib = getLabelPrintCalibrationInches();
+  const calib = getLabelPrintCalibrationPt();
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ unit: 'in', format: [layout.pageWidth, layout.pageHeight], orientation: 'portrait' });
+  const doc = new jsPDF({ unit: 'pt', format: [layout.pageWidth, layout.pageHeight], orientation: 'portrait' });
   doc.setDrawColor(26, 74, 46);
-  doc.setLineWidth(0.01);
+  doc.setLineWidth(0.75);
   doc.setFontSize(8);
   doc.setTextColor(26, 74, 46);
   for (let i = 0; i < sheetPositionCount(layout); i++) {
@@ -1705,7 +1710,7 @@ function printLabelAlignmentTest() {
     const x = rect.x + calib.x;
     const y = rect.y + calib.y;
     doc.rect(x, y, rect.w, rect.h);
-    doc.text(String(i + 1), x + 0.08, y + 0.16);
+    doc.text(String(i + 1), x + 6, y + 12);
   }
   doc.save(`teewager-alignment-test-${template}.pdf`);
 }
