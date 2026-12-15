@@ -1184,7 +1184,7 @@ function toggleDrawerQR() {
     const qrUrl   = `https://www.teewager.io/app?ref=${refCode}`;
     document.getElementById('drawer-qr-url-display').textContent = qrUrl;
     document.getElementById('drawer-qr-canvas').src =
-      `https://api.qrserver.com/v1/create-qr-code/?size=160x160&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+      `https://api.qrserver.com/v1/create-qr-code/?size=160x160&color=000000&data=${encodeURIComponent(qrUrl)}`;
     wrap.style.display = 'block';
     btn.textContent = 'Hide QR code';
   } else {
@@ -1252,14 +1252,14 @@ function downloadLabeledQR(refCode, qrUrl, courseName, profile = 'small') {
     } catch (e) {
       // Canvas got tainted (e.g. the QR API blocked CORS) — fall back to
       // the bare QR rather than leaving the download silently do nothing.
-      a.href = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+      a.href = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=000000&data=${encodeURIComponent(qrUrl)}`;
       a.target = '_blank';
     }
     a.download = `teewager-qr-${profile}-${refCode}.png`;
     a.click();
   };
   img.onerror = () => alert('Could not generate the QR image. Please try again.');
-  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=000000&data=${encodeURIComponent(qrUrl)}`;
 }
 
 // Single source of truth for both Avery sheet geometries, shared by the
@@ -1354,7 +1354,7 @@ function downloadYardSignPDF(refCode, qrUrl, courseName) {
     doc.save(`teewager-yardsign-${refCode}.pdf`);
   };
   img.onerror = () => alert('Could not generate the QR image. Please try again.');
-  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=000000&data=${encodeURIComponent(qrUrl)}`;
 }
 
 function downloadDrawerYardSignPDF() {
@@ -1392,7 +1392,7 @@ function downloadSmallSignPDF(refCode, qrUrl, courseName) {
     doc.save(`teewager-smallsign-${refCode}.pdf`);
   };
   img.onerror = () => alert('Could not generate the QR image. Please try again.');
-  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=000000&data=${encodeURIComponent(qrUrl)}`;
 }
 
 function downloadDrawerSmallSignPDF() {
@@ -1569,7 +1569,7 @@ function loadQrImage(qrUrl, apiSize) {
     img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error('QR image failed to load'));
-    img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+    img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${apiSize}x${apiSize}&color=000000&data=${encodeURIComponent(qrUrl)}`;
   });
 }
 
@@ -1926,7 +1926,7 @@ async function submitAddPartner() {
     addResult.style.display = 'block';
     btn.style.display = 'none';
     document.getElementById('add-qr-canvas').src =
-      `https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+      `https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=000000&data=${encodeURIComponent(qrUrl)}`;
     loadData();
   } catch(e) {
     errEl.textContent = 'Error: ' + e.message;
@@ -2109,7 +2109,7 @@ function printQRStickers() {
 
   const cards = partners.map(p => {
     const qrUrl = `https://www.teewager.io/app?ref=${p.referral_code}`;
-    const imgSrc = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+    const imgSrc = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&color=000000&data=${encodeURIComponent(qrUrl)}`;
     return `
       <div style="break-inside:avoid;display:flex;flex-direction:column;align-items:center;">
         <div style="width:2.5in;height:2.5in;border:1.5px dashed #999;border-radius:12px;display:flex;align-items:center;justify-content:center;background:#fff;">
@@ -2586,7 +2586,7 @@ TeeWager
 function printOutreachPacket(partners, materials = []) {
   const cards = partners.map(p => {
     const qrUrl  = `https://www.teewager.io/app?ref=${p.referral_code}`;
-    const imgSrc = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=1A4A2E&data=${encodeURIComponent(qrUrl)}`;
+    const imgSrc = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&color=000000&data=${encodeURIComponent(qrUrl)}`;
     const contact = [p.first_name, p.last_name].filter(Boolean).join(' ');
     return `
       <div style="break-inside:avoid;border:1.5px solid #ccc;border-radius:10px;padding:20px;margin-bottom:20px;display:flex;gap:20px;align-items:flex-start;">
