@@ -1217,13 +1217,18 @@ function downloadDrawerQR(profile) {
 // same 600px source into a much bigger box with imageSmoothingEnabled off,
 // so the upscale stays crisp — a QR code is just solid blocks, so
 // nearest-neighbor scaling loses nothing a scanner needs.
+// Course name is always a single line (no wrapping/second line) — textStripHeight
+// below is sized just for that one line, with the rest of each canvas's fixed
+// total height (dictated by the label's real aspect ratio) given to topPadding
+// instead, so the QR gets real breathing room above it rather than sitting
+// almost flush against the label's top edge.
 const QR_LABEL_PROFILES = {
-  small: { apiSize: 600, qrBoxSize: 600,  padding: 24, canvasWidth: 648,  canvasHeight: 756,  fontSize: 48  }, // 1.5"W x 1.75"H
-  yard:  { apiSize: 600, qrBoxSize: 2000, padding: 80, canvasWidth: 2160, canvasHeight: 2592, fontSize: 160 }, // 5"W x 6"H
+  small: { apiSize: 600, qrBoxSize: 600,  sidePadding: 24, topPadding: 84,  textStripHeight: 72,  canvasWidth: 648,  canvasHeight: 756,  fontSize: 48  }, // 1.5"W x 1.75"H
+  yard:  { apiSize: 600, qrBoxSize: 2000, sidePadding: 80, topPadding: 352, textStripHeight: 240, canvasWidth: 2160, canvasHeight: 2592, fontSize: 160 }, // 5"W x 6"H
 };
 
 function buildLabelCanvas(img, profile, courseName) {
-  const { qrBoxSize, padding, canvasWidth, canvasHeight, fontSize } = QR_LABEL_PROFILES[profile] || QR_LABEL_PROFILES.small;
+  const { qrBoxSize, sidePadding, topPadding, textStripHeight, canvasWidth, canvasHeight, fontSize } = QR_LABEL_PROFILES[profile] || QR_LABEL_PROFILES.small;
   const canvas = document.createElement('canvas');
   canvas.width = canvasWidth;
   canvas.height = canvasHeight;
@@ -1231,20 +1236,14 @@ function buildLabelCanvas(img, profile, courseName) {
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(img, padding, padding, qrBoxSize, qrBoxSize);
+  ctx.drawImage(img, sidePadding, topPadding, qrBoxSize, qrBoxSize);
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#1A4A2E';
   ctx.font = `700 ${fontSize}px -apple-system, Helvetica, Arial, sans-serif`;
-  // The space below the QR runs from (padding + qrBoxSize) to canvasHeight —
-  // NOT canvasHeight - canvasWidth, which silently drops the bottom
-  // `padding` px (canvasWidth already accounts for padding on both left
-  // AND right, so it's padding px short of padding + qrBoxSize) and was
-  // centering the course name in the wrong, too-small sub-region.
-  const labelTop    = padding + qrBoxSize;
-  const labelHeight = canvasHeight - labelTop;
-  ctx.fillText(courseName || '', canvas.width / 2, labelTop + labelHeight / 2);
+  const labelTop = topPadding + qrBoxSize;
+  ctx.fillText(courseName || '', canvas.width / 2, labelTop + textStripHeight / 2);
   return canvas;
 }
 
