@@ -84,6 +84,19 @@ serve(async (req) => {
     });
   }
 
+  // Correct credentials alone aren't enough — a code-less landing-page
+  // signup (partner-signup) creates a row with status 'needs_review' and a
+  // working password, same as any other partner. Only 'active' (set by
+  // admin's CRM review, or instantly for a signup that completed an
+  // already-vetted referral-code lead) gets real portal access; every
+  // other status is a legitimate account that just isn't live yet.
+  if (partner.status !== 'active') {
+    const reason = partner.status === 'inactive' ? 'inactive' : 'pending_review';
+    return new Response(JSON.stringify({ error: reason }), {
+      status: 403, headers: { ...CORS, 'Content-Type': 'application/json' },
+    });
+  }
+
   // referral_count/conversion_count/total_earned/*_subscribers on the
   // partners row are static — nothing keeps them in sync with actual
   // signups or purchases. Live-compute all of it here (the same way the

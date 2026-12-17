@@ -881,25 +881,51 @@
 <section class="partner-section" id="partner-section">
   <div class="container">
 
-    <!-- Password gate -->
+    <!-- Access gate — the code is verified server-side (check-partner-code)
+         against real per-partner referral_codes, never a single shared
+         string sitting in this page's JS. -->
     <div id="partner-gate">
       <div class="section-eyebrow" style="color:rgba(255,255,255,.55)">For golf courses</div>
       <h2 class="section-title" style="color:#fff">Partner portal</h2>
-      <p class="section-sub" style="color:rgba(255,255,255,.7);margin-bottom:24px">This section is for TeeWager partner courses. Enter your access code to continue.</p>
+      <p class="section-sub" style="color:rgba(255,255,255,.7);margin-bottom:24px">This section is for TeeWager partner courses. Enter your partner code to continue.</p>
       <div style="display:flex;gap:10px;max-width:360px">
-        <input id="partner-pwd" type="password" placeholder="Access code"
+        <input id="partner-pwd" type="text" placeholder="Partner code" autocapitalize="characters" autocomplete="off"
           style="flex:1;padding:12px 16px;border-radius:10px;border:1.5px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:#fff;font-size:15px;outline:none;"
-          onkeydown="if(event.key==='Enter')checkPartnerPwd()" />
-        <button onclick="checkPartnerPwd()"
+          onkeydown="if(event.key==='Enter')checkPartnerCode()" />
+        <button id="partner-code-btn" onclick="checkPartnerCode()"
           style="padding:12px 20px;border-radius:10px;background:#fff;color:var(--green);font-size:15px;font-weight:700;border:none;cursor:pointer;">
           Enter
         </button>
       </div>
-      <p id="partner-error" style="color:rgba(255,100,100,.9);font-size:13px;margin-top:10px;display:none">Incorrect code — contact partners@teewager.io for access.</p>
-      <p style="margin-top:16px"><a href="/portal" style="color:rgba(255,255,255,.6);font-size:13px;text-decoration:underline">Already a partner? Log in to your portal</a></p>
+      <p id="partner-error" style="color:rgba(255,100,100,.9);font-size:13px;margin-top:10px;display:none">Code not recognized — try again, or request one below.</p>
+
+      <p style="margin-top:20px"><a onclick="toggleCodeRequest()" style="color:rgba(255,255,255,.6);font-size:13px;text-decoration:underline;cursor:pointer">Don't have a code? Request one now</a></p>
+
+      <!-- Lightweight lead-capture form — emails the team only, never
+           writes to the partners table directly. A human adds the lead to
+           the CRM (which generates a real code) and sends it back. -->
+      <div id="code-request-form" style="display:none;max-width:360px;margin-top:16px;padding-top:16px;border-top:1px solid rgba(255,255,255,.15)">
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <input id="req-course-name" type="text" placeholder="Course name"
+            style="padding:12px 16px;border-radius:10px;border:1.5px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:#fff;font-size:15px;outline:none;" />
+          <input id="req-contact-name" type="text" placeholder="Your name"
+            style="padding:12px 16px;border-radius:10px;border:1.5px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:#fff;font-size:15px;outline:none;" />
+          <input id="req-email" type="email" placeholder="Email"
+            style="padding:12px 16px;border-radius:10px;border:1.5px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:#fff;font-size:15px;outline:none;" />
+          <input id="req-phone" type="tel" placeholder="Phone (optional)"
+            style="padding:12px 16px;border-radius:10px;border:1.5px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:#fff;font-size:15px;outline:none;" />
+          <button id="req-submit-btn" onclick="submitCodeRequest()"
+            style="padding:12px 20px;border-radius:10px;background:#fff;color:var(--green);font-size:15px;font-weight:700;border:none;cursor:pointer;">
+            Request my code
+          </button>
+        </div>
+        <p id="req-message" style="font-size:13px;margin-top:10px;display:none"></p>
+      </div>
+
+      <p style="margin-top:20px"><a href="/portal" style="color:rgba(255,255,255,.6);font-size:13px;text-decoration:underline">Already a partner? Log in to your portal</a></p>
     </div>
 
-    <!-- Partner content (hidden until unlocked) -->
+    <!-- Partner content — revealed only after a valid code (above). -->
     <div id="partner-content" style="display:none">
       <div class="section-eyebrow">For golf courses</div>
       <h2 class="section-title">A revenue stream that<br>hangs on your wall.</h2>
@@ -953,7 +979,7 @@
         </tbody>
       </table>
       <div style="text-align:center;margin-top:32px">
-        <a href="/partner" class="btn-primary" style="display:inline-block;text-decoration:none">Become a partner course</a>
+        <a id="partner-apply-link" href="/partner" class="btn-primary" style="display:inline-block;text-decoration:none">Complete your application</a>
       </div>
     </div> <!-- /partner-content -->
   </div>
@@ -979,21 +1005,100 @@
 </footer>
 
 <script>
-// Partner portal password gate
-function checkPartnerPwd() {
-  const val = document.getElementById('partner-pwd').value;
-  if (val === 'TeeWagerRevenue') {
-    document.getElementById('partner-gate').style.display = 'none';
-    document.getElementById('partner-content').style.display = 'block';
-    sessionStorage.setItem('partner-unlocked', '1');
-  } else {
-    document.getElementById('partner-error').style.display = 'block';
+// Partner access gate — code is verified server-side, never compared
+// against a string sitting in this page's JS.
+const SUPABASE_URL      = 'https://zzhilgpznznwxvzgpzwt.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp6aGlsZ3B6bnpud3h2emdwend0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI4NDI5MzEsImV4cCI6MjA5ODQxODkzMX0.2QfdhOb7QI-0fEvVpgYcIF2AhpO0usL2fhfZQFuCnxM';
+
+async function checkPartnerCode() {
+  const input = document.getElementById('partner-pwd');
+  const btn   = document.getElementById('partner-code-btn');
+  const err   = document.getElementById('partner-error');
+  const code  = input.value.trim();
+  if (!code) return;
+
+  err.style.display = 'none';
+  btn.disabled = true;
+  btn.textContent = 'Checking…';
+
+  try {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/check-partner-code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
+      body: JSON.stringify({ code }),
+    });
+    const data = await res.json().catch(() => ({ valid: false }));
+    if (data.valid) {
+      document.getElementById('partner-gate').style.display = 'none';
+      document.getElementById('partner-content').style.display = 'block';
+      document.getElementById('partner-apply-link').href = `/partner?ref=${encodeURIComponent(code)}`;
+      sessionStorage.setItem('partner-unlocked-code', code);
+    } else {
+      err.textContent = 'Code not recognized — try again, or request one below.';
+      err.style.display = 'block';
+    }
+  } catch {
+    err.textContent = 'Network error — please try again.';
+    err.style.display = 'block';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Enter';
   }
 }
-// Persist unlock for the session
-if (sessionStorage.getItem('partner-unlocked') === '1') {
-  document.getElementById('partner-gate').style.display = 'none';
-  document.getElementById('partner-content').style.display = 'block';
+
+// Re-unlock without a re-check if this tab already verified a code this
+// session (avoids re-hitting the function on every scroll/reload).
+(function () {
+  const saved = sessionStorage.getItem('partner-unlocked-code');
+  if (saved) {
+    document.getElementById('partner-gate').style.display = 'none';
+    document.getElementById('partner-content').style.display = 'block';
+    document.getElementById('partner-apply-link').href = `/partner?ref=${encodeURIComponent(saved)}`;
+  }
+})();
+
+function toggleCodeRequest() {
+  const form = document.getElementById('code-request-form');
+  form.style.display = form.style.display === 'none' ? 'block' : 'none';
+}
+
+async function submitCodeRequest() {
+  const courseName  = document.getElementById('req-course-name').value.trim();
+  const contactName = document.getElementById('req-contact-name').value.trim();
+  const email       = document.getElementById('req-email').value.trim();
+  const phone       = document.getElementById('req-phone').value.trim();
+  const btn = document.getElementById('req-submit-btn');
+  const msg = document.getElementById('req-message');
+
+  if (!courseName || !contactName || !email) {
+    msg.textContent = 'Please fill in course name, your name, and email.';
+    msg.style.color = 'rgba(255,100,100,.9)';
+    msg.style.display = 'block';
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Sending…';
+  msg.style.display = 'none';
+
+  try {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/request-partner-code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
+      body: JSON.stringify({ course_name: courseName, contact_name: contactName, email, phone }),
+    });
+    if (!res.ok) throw new Error('send failed');
+    msg.textContent = "Thanks! We'll review and send your partner code to " + email + ' shortly.';
+    msg.style.color = 'rgba(255,255,255,.85)';
+    msg.style.display = 'block';
+    btn.textContent = 'Request sent ✓';
+  } catch {
+    msg.textContent = 'Something went wrong — please email partners@teewager.io directly.';
+    msg.style.color = 'rgba(255,100,100,.9)';
+    msg.style.display = 'block';
+    btn.disabled = false;
+    btn.textContent = 'Request my code';
+  }
 }
 
 // Live bean counter animation

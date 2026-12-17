@@ -293,7 +293,7 @@ async function doLogin() {
   const btn   = document.getElementById('login-btn');
   const err   = document.getElementById('login-error');
 
-  if (!email || !pw) { err.style.display = 'block'; return; }
+  if (!email || !pw) { err.textContent = 'Incorrect email or password. Please try again.'; err.style.display = 'block'; return; }
   err.style.display = 'none';
   btn.disabled = true;
   btn.textContent = 'Signing in…';
@@ -308,6 +308,17 @@ async function doLogin() {
       }
     );
     if (res.status === 401 || res.status === 400) {
+      err.textContent = 'Incorrect email or password. Please try again.';
+      err.style.display = 'block';
+      btn.disabled = false;
+      btn.textContent = 'Sign in →';
+      return;
+    }
+    if (res.status === 403) {
+      const data = await res.json().catch(() => ({}));
+      err.textContent = data.error === 'inactive'
+        ? 'This partner account is inactive. Contact partners@teewager.io for help.'
+        : 'Your application is still under review — we\'ll be in touch soon. Questions? partners@teewager.io';
       err.style.display = 'block';
       btn.disabled = false;
       btn.textContent = 'Sign in →';
