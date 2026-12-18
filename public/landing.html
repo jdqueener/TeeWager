@@ -203,6 +203,114 @@
   .footer-social a { color: rgba(255,255,255,.5); }
   .footer-social a:hover { color: #fff; }
 
+  /* PARTNER APPLICATION FORM — scoped under #partner-content so these
+     (deliberately generic) tag selectors can never leak onto anything
+     else on the page. */
+  #partner-content .page-body { max-width: 780px; margin: 0 auto; padding: 48px 0 0; }
+  #partner-content .form-section { margin-bottom: 48px; }
+  #partner-content .form-section-title {
+    font-family: Georgia, serif; font-size: 1.3rem; font-weight: 700;
+    color: #fff; margin-bottom: 6px;
+    padding-bottom: 10px; border-bottom: 2px solid rgba(255,255,255,.2);
+  }
+  #partner-content .form-section-sub { font-size: 13px; color: rgba(255,255,255,.7); margin-bottom: 24px; margin-top: 6px; }
+
+  #partner-content .field-grid { display: grid; gap: 16px; }
+  #partner-content .field-grid-2 { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 560px) { #partner-content .field-grid-2 { grid-template-columns: 1fr; } }
+
+  #partner-content .field { display: flex; flex-direction: column; gap: 6px; }
+  #partner-content label { font-size: 13px; font-weight: 600; color: #fff; }
+  #partner-content label span { color: #ff8a80; margin-left: 2px; }
+  #partner-content input[type=text], #partner-content input[type=email], #partner-content input[type=tel],
+  #partner-content input[type=number], #partner-content select, #partner-content textarea {
+    padding: 11px 14px;
+    border: 1.5px solid rgba(255,255,255,.2);
+    border-radius: 10px;
+    font-size: 15px; color: var(--slate);
+    background: #fff;
+    outline: none;
+    transition: border-color .15s;
+    font-family: inherit;
+    width: 100%;
+  }
+  #partner-content input:focus, #partner-content select:focus, #partner-content textarea:focus { border-color: var(--gold); }
+  #partner-content textarea { resize: vertical; min-height: 90px; }
+  #partner-content select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23666' d='M6 8L0 0h12z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; padding-right: 36px; }
+
+  #partner-content .option-cards { display: flex; flex-direction: column; gap: 10px; }
+  #partner-content .option-card {
+    display: flex; align-items: flex-start; gap: 14px;
+    border: 1.5px solid rgba(255,255,255,.2); border-radius: 12px;
+    padding: 16px; cursor: pointer; transition: border-color .15s, background .15s;
+    background: rgba(255,255,255,.06);
+  }
+  #partner-content .option-card:hover { border-color: var(--gold); }
+  #partner-content .option-card input[type=radio], #partner-content .option-card input[type=checkbox] {
+    width: 18px; height: 18px; margin-top: 2px; flex-shrink: 0;
+    accent-color: var(--gold); cursor: pointer;
+    border: none; background: none; padding: 0;
+  }
+  #partner-content .option-card-body { flex: 1; }
+  #partner-content .option-card-title { font-size: 15px; font-weight: 700; color: #fff; }
+  #partner-content .option-card-desc { font-size: 13px; color: rgba(255,255,255,.7); margin-top: 2px; line-height: 1.5; }
+
+  #partner-content .material-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  #partner-content .material-card {
+    border: 1.5px solid rgba(255,255,255,.2); border-radius: 12px;
+    padding: 16px; background: rgba(255,255,255,.06);
+  }
+  #partner-content .material-icon { font-size: 28px; margin-bottom: 8px; }
+  #partner-content .material-name { font-size: 14px; font-weight: 700; color: #fff; margin-bottom: 4px; }
+  #partner-content .material-desc { font-size: 12px; color: rgba(255,255,255,.7); margin-bottom: 12px; line-height: 1.5; }
+  #partner-content .material-qty { display: flex; align-items: center; gap: 10px; }
+  #partner-content .material-qty label { font-size: 12px; color: rgba(255,255,255,.7); font-weight: 500; white-space: nowrap; }
+  #partner-content .material-qty input[type=number] { width: 70px; padding: 7px 10px; font-size: 14px; border-radius: 8px; }
+
+  #partner-content .info-box {
+    background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.2);
+    border-radius: 12px; padding: 16px 20px;
+    font-size: 13px; color: rgba(255,255,255,.8); line-height: 1.6;
+    margin-bottom: 20px;
+  }
+  #partner-content .info-box strong { color: #fff; }
+
+  #partner-content #ach-fields, #partner-content #check-fields { display: none; margin-top: 16px; }
+
+  #partner-content .tnc-box {
+    background: rgba(255,255,255,.06); border: 1.5px solid rgba(255,255,255,.2);
+    border-radius: 12px; padding: 20px;
+    max-height: 260px; overflow-y: auto;
+    font-size: 13px; color: rgba(255,255,255,.8); line-height: 1.7;
+    margin-bottom: 16px;
+  }
+  #partner-content .tnc-box h3 { font-size: 13px; font-weight: 700; color: #fff; margin: 14px 0 4px; }
+  #partner-content .tnc-box h3:first-child { margin-top: 0; }
+  #partner-content .tnc-box p { margin-bottom: 8px; }
+
+  #partner-content .tnc-accept { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; }
+  #partner-content .tnc-accept input[type=checkbox] { width: 18px; height: 18px; margin-top: 2px; flex-shrink: 0; accent-color: var(--gold); border: none; background: none; padding: 0; }
+  #partner-content .tnc-accept-text { font-size: 14px; color: #fff; line-height: 1.5; }
+
+  #partner-content .submit-btn {
+    width: 100%; background: #fff; color: var(--green);
+    border: none; border-radius: 14px;
+    padding: 17px; font-size: 16px; font-weight: 700;
+    cursor: pointer; transition: background .15s; margin-top: 24px;
+    font-family: inherit;
+  }
+  #partner-content .submit-btn:hover { background: var(--sand); }
+  #partner-content .submit-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+  #partner-content #success-msg {
+    display: none; text-align: center;
+    background: #fff; border: 1.5px solid #c3e6cb;
+    border-radius: 14px; padding: 40px 24px; margin-top: 24px;
+  }
+  #partner-content #success-msg .s-icon { font-size: 48px; margin-bottom: 12px; }
+  #partner-content #success-msg h2 { font-family: Georgia, serif; font-size: 1.5rem; color: var(--green); margin-bottom: 8px; }
+  #partner-content #success-msg p { font-size: 14px; color: var(--slate-mid); max-width: 420px; margin: 0 auto; }
+
   /* LIVE BEAN COUNTER */
   .bean-counter {
     background: var(--chalk);
@@ -978,8 +1086,285 @@
           </tr>
         </tbody>
       </table>
-      <div style="text-align:center;margin-top:32px">
-        <a id="partner-apply-link" href="/partner" class="btn-primary" style="display:inline-block;text-decoration:none">Complete your application</a>
+      <!-- Application form — the code that unlocked this section already
+           carries through as a hidden field (set in the JS below), so
+           there's no second code prompt here. -->
+      <div class="page-body">
+        <form id="partner-form">
+          <input type="hidden" id="partner-code" name="referral_code" />
+
+          <div class="form-section">
+            <div class="form-section-title">Your course</div>
+            <div class="form-section-sub">Basic information about your golf course.</div>
+            <div class="field-grid">
+              <div class="field">
+                <label for="course-name">Course name <span>*</span></label>
+                <input type="text" id="course-name" name="course_name" required />
+              </div>
+              <div class="field">
+                <label for="physical-address">Physical address <span>*</span></label>
+                <input type="text" id="physical-address" name="physical_address" required />
+              </div>
+              <div class="field-grid field-grid-2">
+                <div class="field">
+                  <label for="city">City <span>*</span></label>
+                  <input type="text" id="city" name="city" required />
+                </div>
+                <div class="field">
+                  <label for="state">State <span>*</span></label>
+                  <select id="state" name="state" required>
+                    <option value="">Select state</option>
+                    <option>AL</option><option>AK</option><option>AZ</option><option>AR</option>
+                    <option>CA</option><option>CO</option><option>CT</option><option>DE</option>
+                    <option>FL</option><option>GA</option><option>HI</option><option>ID</option>
+                    <option>IL</option><option>IN</option><option>IA</option><option>KS</option>
+                    <option>KY</option><option>LA</option><option>ME</option><option>MD</option>
+                    <option>MA</option><option>MI</option><option>MN</option><option>MS</option>
+                    <option>MO</option><option>MT</option><option>NE</option><option>NV</option>
+                    <option>NH</option><option>NJ</option><option>NM</option><option>NY</option>
+                    <option>NC</option><option>ND</option><option>OH</option><option>OK</option>
+                    <option>OR</option><option>PA</option><option>RI</option><option>SC</option>
+                    <option>SD</option><option>TN</option><option>TX</option><option>UT</option>
+                    <option>VT</option><option>VA</option><option>WA</option><option>WV</option>
+                    <option>WI</option><option>WY</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="mailing-address">Mailing address (if different)</label>
+                <input type="text" id="mailing-address" name="mailing_address" />
+              </div>
+              <div class="field-grid field-grid-2">
+                <div class="field">
+                  <label for="course-type">Course type <span>*</span></label>
+                  <select id="course-type" name="course_type" required>
+                    <option value="">Select type</option>
+                    <option>Public</option>
+                    <option>Private</option>
+                    <option>Semi-private</option>
+                    <option>Resort</option>
+                    <option>Municipal</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="monthly-rounds">Estimated monthly rounds</label>
+                  <input type="number" id="monthly-rounds" name="monthly_rounds" min="0" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">Your contact information</div>
+            <div class="form-section-sub">The person we'll communicate with about the partnership.</div>
+            <div class="field-grid">
+              <div class="field-grid field-grid-2">
+                <div class="field">
+                  <label for="first-name">First name <span>*</span></label>
+                  <input type="text" id="first-name" name="first_name" required />
+                </div>
+                <div class="field">
+                  <label for="last-name">Last name <span>*</span></label>
+                  <input type="text" id="last-name" name="last_name" required />
+                </div>
+              </div>
+              <div class="field">
+                <label for="title">Title / role</label>
+                <input type="text" id="title" name="title" />
+              </div>
+              <div class="field-grid field-grid-2">
+                <div class="field">
+                  <label for="email">Email <span>*</span></label>
+                  <input type="email" id="email" name="email" required />
+                </div>
+                <div class="field">
+                  <label for="phone">Phone</label>
+                  <input type="tel" id="phone" name="phone" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">Payout preference</div>
+            <div class="form-section-sub">How you'd like to receive your monthly earnings. We pay out on the 15th of each month for the prior month's activity.</div>
+
+            <div class="info-box">
+              <strong>Minimum payout threshold: $10.</strong> Earnings below $10 roll forward to the next month. You'll receive a simple earnings report by email each month regardless of payout status.
+            </div>
+
+            <div class="option-cards">
+              <label class="option-card">
+                <input type="radio" name="payout_method" value="ACH" required onchange="showPayout('ach')" />
+                <div class="option-card-body">
+                  <div class="option-card-title">ACH direct deposit</div>
+                  <div class="option-card-desc">Fastest option — funds deposited directly to your bank account. US bank accounts only.</div>
+                </div>
+              </label>
+              <label class="option-card">
+                <input type="radio" name="payout_method" value="Check" onchange="showPayout('check')" />
+                <div class="option-card-body">
+                  <div class="option-card-title">Paper check</div>
+                  <div class="option-card-desc">Mailed to your course address. Allow 5–7 business days for delivery.</div>
+                </div>
+              </label>
+            </div>
+
+            <div id="ach-fields" class="field-grid">
+              <div class="field-grid field-grid-2">
+                <div class="field">
+                  <label for="bank-name">Bank name <span>*</span></label>
+                  <input type="text" id="bank-name" name="bank_name" />
+                </div>
+                <div class="field">
+                  <label for="account-name">Account holder name <span>*</span></label>
+                  <input type="text" id="account-name" name="account_holder_name" />
+                </div>
+              </div>
+              <div class="field-grid field-grid-2">
+                <div class="field">
+                  <label for="routing">Routing number <span>*</span></label>
+                  <input type="text" id="routing" name="routing_number" maxlength="9" />
+                </div>
+                <div class="field">
+                  <label for="account">Account number <span>*</span></label>
+                  <input type="text" id="account" name="account_number" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="account-type">Account type <span>*</span></label>
+                <select id="account-type" name="account_type">
+                  <option value="">Select</option>
+                  <option>Checking</option>
+                  <option>Savings</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="check-fields" class="field-grid">
+              <div class="field">
+                <label for="check-payable">Make check payable to <span>*</span></label>
+                <input type="text" id="check-payable" name="check_payable_to" />
+              </div>
+              <div class="field">
+                <label for="check-address">Check mailing address <span>*</span></label>
+                <input type="text" id="check-address" name="check_mailing_address" />
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">Starter kit — promotional materials</div>
+            <div class="form-section-sub">We'll mail your starter kit at no cost. Select what you'd like included and how many of each. All materials are TeeWager branded with your unique QR code.</div>
+
+            <div class="material-grid">
+              <div class="material-card">
+                <div class="material-icon">🪧</div>
+                <div class="material-name">Counter placard</div>
+                <div class="material-desc">5×7 standing placard. Ideal for bar counters, pro shop registers, and cart staging areas.</div>
+                <div class="material-qty">
+                  <label for="qty-counter">Qty:</label>
+                  <input type="number" id="qty-counter" name="qty_counter_placard" value="2" min="0" max="50" />
+                </div>
+              </div>
+
+              <div class="material-card">
+                <div class="material-icon">🏕️</div>
+                <div class="material-name">Table tent placard</div>
+                <div class="material-desc">4×6 folded tent card. Great for dining tables, locker rooms, and waiting areas.</div>
+                <div class="material-qty">
+                  <label for="qty-tent">Qty:</label>
+                  <input type="number" id="qty-tent" name="qty_table_tent" value="5" min="0" max="100" />
+                </div>
+              </div>
+
+              <div class="material-card">
+                <div class="material-icon">🧲</div>
+                <div class="material-name">Magnetic placard</div>
+                <div class="material-desc">Flexible magnet, 4×6. Attaches to cart frames, refrigerators, metal fixtures.</div>
+                <div class="material-qty">
+                  <label for="qty-magnet">Qty:</label>
+                  <input type="number" id="qty-magnet" name="qty_magnetic_placard" value="4" min="0" max="50" />
+                </div>
+              </div>
+            </div>
+
+            <div class="field" style="margin-top:16px">
+              <label for="special-notes">Special placement notes or requests</label>
+              <textarea id="special-notes" name="placement_notes"></textarea>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">Create your portal password</div>
+            <div class="form-section-sub">You'll use your email and this password to log into your partner earnings portal at <strong>teewager.io/portal</strong>.</div>
+            <div class="field-grid">
+              <div class="field-grid field-grid-2">
+                <div class="field">
+                  <label for="portal-password">Password <span>*</span></label>
+                  <input type="password" id="portal-password" name="portal_password" required autocomplete="new-password" />
+                </div>
+                <div class="field">
+                  <label for="portal-password-confirm">Confirm password <span>*</span></label>
+                  <input type="password" id="portal-password-confirm" name="portal_password_confirm" required autocomplete="new-password" />
+                </div>
+              </div>
+              <div id="password-error" style="display:none;color:#ff8a80;font-size:13px;margin-top:4px;"></div>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">Terms &amp; conditions</div>
+            <div class="form-section-sub">Please read and accept the TeeWager Partner Program agreement before submitting.</div>
+
+            <div class="tnc-box">
+              <h3>1. Program Overview</h3>
+              <p>The TeeWager Partner Course Program ("Program") allows eligible golf courses ("Partner") to earn referral commissions when golfers who access the TeeWager app via a Partner's unique QR code upgrade to a TeeWager Pro subscription. TeeWager ("Company") reserves the right to modify or terminate this Program at any time with 30 days written notice.</p>
+
+              <h3>2. Commission Structure</h3>
+              <p>Partners earn 15% of net revenue collected from each Pro subscription attributed to their unique QR code. Commission is calculated on the net amount received by TeeWager after payment processor fees. Current rates: Monthly Pro ($4.99/mo) → $0.64/mo; Annual Pro ($49.90/yr) → $6.36/yr; Lifetime ($79.99 once) → $10.20 once.</p>
+
+              <h3>3. Attribution</h3>
+              <p>A subscription is attributed to a Partner when a user scans the Partner's unique QR code, installs the app, and purchases a Pro subscription within 90 days of their first scan. Each QR code is unique to the Partner and must not be shared with other venues or parties.</p>
+
+              <h3>4. Payout Schedule</h3>
+              <p>Commissions are paid on or around the 15th of each calendar month for all qualifying activity in the prior calendar month. A minimum balance of $10.00 is required for payout. Balances below this threshold roll forward until the minimum is reached. TeeWager is not responsible for payment delays caused by incorrect banking information provided by the Partner.</p>
+
+              <h3>5. Promotional Materials</h3>
+              <p>TeeWager will provide an initial starter kit of branded promotional materials at no cost to the Partner. Additional materials may be requested at any time and are subject to availability and shipping charges. Promotional materials remain the property of TeeWager and must not be altered or defaced. Partner agrees to display materials in good condition in visible customer-facing areas of the course.</p>
+
+              <h3>6. Partner Obligations</h3>
+              <p>Partner agrees to: (a) display TeeWager promotional materials in at least one customer-facing location; (b) provide accurate banking or mailing information for payouts; (c) notify TeeWager within 14 days of any change in ownership, contact, or banking information; (d) not make representations about TeeWager beyond what is stated on the provided materials.</p>
+
+              <h3>7. No Exclusivity</h3>
+              <p>This agreement is non-exclusive. TeeWager may partner with multiple golf courses in the same geographic area. Partner is free to promote other apps or services alongside TeeWager.</p>
+
+              <h3>8. Termination</h3>
+              <p>Either party may terminate this agreement at any time with 14 days written notice to the other party. Upon termination, any outstanding commissions earned prior to termination will be paid at the next regular payout date. TeeWager reserves the right to immediately terminate any Partner found to be engaging in fraudulent activity, misuse of QR codes, or violation of these terms.</p>
+
+              <h3>9. Limitation of Liability</h3>
+              <p>TeeWager's total liability under this agreement shall not exceed the commissions paid to Partner in the prior three calendar months. TeeWager is not liable for indirect, consequential, or incidental damages of any kind.</p>
+
+              <h3>10. Governing Law</h3>
+              <p>This agreement is governed by the laws of the State of Oregon. Any disputes shall be resolved in the courts of Oregon. This agreement constitutes the entire agreement between the parties with respect to the Partner Program and supersedes all prior agreements.</p>
+            </div>
+
+            <label class="tnc-accept" id="tnc-label">
+              <input type="checkbox" id="tnc-check" name="tnc_accepted" value="yes" required />
+              <span class="tnc-accept-text">I have read and agree to the TeeWager Partner Program Terms &amp; Conditions on behalf of my golf course. I am authorized to enter into this agreement.</span>
+            </label>
+          </div>
+
+          <button type="submit" class="submit-btn" id="submit-btn">Submit partner application →</button>
+        </form>
+
+        <div id="success-msg">
+          <div class="s-icon">🎉</div>
+          <h2>You're in!</h2>
+          <p style="margin-bottom:16px">Your application is submitted. We'll confirm your starter kit is on its way within 2–3 business days.</p>
+          <a href="/portal" style="display:inline-block;background:#fff;color:var(--green);padding:13px 28px;border-radius:12px;font-weight:700;font-size:15px;text-decoration:none;margin-bottom:16px;">Go to my partner portal →</a>
+          <p style="font-size:13px;color:var(--slate-mid)">Log in any time at <strong>teewager.io/portal</strong> with your email and the password you just created.<br>Questions? <a href="mailto:partners@teewager.io" style="color:var(--green)">partners@teewager.io</a></p>
+        </div>
       </div>
     </div> <!-- /partner-content -->
   </div>
@@ -1031,7 +1416,7 @@ async function checkPartnerCode() {
     if (data.valid) {
       document.getElementById('partner-gate').style.display = 'none';
       document.getElementById('partner-content').style.display = 'block';
-      document.getElementById('partner-apply-link').href = `/partner?ref=${encodeURIComponent(code)}`;
+      document.getElementById('partner-code').value = code;
       sessionStorage.setItem('partner-unlocked-code', code);
     } else {
       err.textContent = 'Code not recognized — try again, or request one below.';
@@ -1053,9 +1438,102 @@ async function checkPartnerCode() {
   if (saved) {
     document.getElementById('partner-gate').style.display = 'none';
     document.getElementById('partner-content').style.display = 'block';
-    document.getElementById('partner-apply-link').href = `/partner?ref=${encodeURIComponent(saved)}`;
+    document.getElementById('partner-code').value = saved;
   }
 })();
+
+function showPayout(type) {
+  document.getElementById('ach-fields').style.display = type === 'ach' ? 'grid' : 'none';
+  document.getElementById('check-fields').style.display = type === 'check' ? 'grid' : 'none';
+}
+
+// Partner application submission — same partner-signup function the
+// standalone /partner page uses (that page still exists independently for
+// direct QR/CRM links that arrive with their own ?ref= code already).
+document.getElementById('partner-form').addEventListener('submit', async function(e) {
+  e.preventDefault();
+
+  const pw  = document.getElementById('portal-password').value;
+  const pw2 = document.getElementById('portal-password-confirm').value;
+  const pwErr = document.getElementById('password-error');
+  if (pw.length < 8) {
+    pwErr.textContent = 'Password must be at least 8 characters.';
+    pwErr.style.display = 'block';
+    document.getElementById('portal-password').focus();
+    return;
+  }
+  if (pw !== pw2) {
+    pwErr.textContent = 'Passwords do not match.';
+    pwErr.style.display = 'block';
+    document.getElementById('portal-password-confirm').focus();
+    return;
+  }
+  pwErr.style.display = 'none';
+
+  const btn = document.getElementById('submit-btn');
+  btn.disabled = true;
+  btn.textContent = 'Submitting…';
+
+  const f = this;
+  const get = name => (f.elements[name] ? f.elements[name].value.trim() : '');
+
+  const physicalAddress = get('physical_address');
+
+  const payload = {
+    course_name:          get('course_name'),
+    physical_address:     physicalAddress,
+    city:                 get('city'),
+    state:                get('state'),
+    mailing_address:      get('mailing_address') || physicalAddress,
+    course_type:          get('course_type'),
+    monthly_rounds:       parseInt(get('monthly_rounds')) || null,
+    first_name:           get('first_name'),
+    last_name:            get('last_name'),
+    title:                get('title'),
+    email:                get('email'),
+    phone:                get('phone'),
+    payout_method:        get('payout_method'),
+    bank_name:            get('bank_name') || null,
+    account_holder_name:  get('account_holder_name') || null,
+    routing_number:       get('routing_number') || null,
+    account_number:       get('account_number') || null,
+    account_type:         get('account_type') || null,
+    check_payable_to:     get('check_payable_to') || null,
+    check_mailing_address:get('check_mailing_address') || null,
+    qty_counter_placard:  parseInt(get('qty_counter_placard')) || 0,
+    qty_table_tent:       parseInt(get('qty_table_tent')) || 0,
+    qty_magnetic_placard: parseInt(get('qty_magnetic_placard')) || 0,
+    placement_notes:      get('placement_notes') || null,
+    referral_code:        get('referral_code') || null,
+    portal_password:      pw,
+  };
+
+  try {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/partner-signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
+      body: JSON.stringify(payload),
+    });
+
+    if (res.ok) {
+      f.style.display = 'none';
+      const successEl = document.getElementById('success-msg');
+      successEl.style.display = 'block';
+      successEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      const err = await res.json().catch(() => ({}));
+      console.error('Partner signup error', err);
+      btn.disabled = false;
+      btn.textContent = 'Submit partner application →';
+      alert('Something went wrong. Please email partners@teewager.io directly.');
+    }
+  } catch (e) {
+    console.error('Partner registration error', e);
+    btn.disabled = false;
+    btn.textContent = 'Submit partner application →';
+    alert('Network error. Please email partners@teewager.io directly.');
+  }
+});
 
 function toggleCodeRequest() {
   const form = document.getElementById('code-request-form');
