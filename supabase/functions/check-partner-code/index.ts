@@ -2,7 +2,9 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 
 const SUPABASE_URL         = Deno.env.get('SUPABASE_URL') ?? '';
 const SUPABASE_SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
-const PARTNER_MASTER_CODE  = Deno.env.get('PARTNER_MASTER_CODE') ?? '';
+// Trimmed defensively — a pasted secret value in the dashboard can carry an
+// invisible trailing newline/space that would otherwise never match.
+const PARTNER_MASTER_CODE  = (Deno.env.get('PARTNER_MASTER_CODE') ?? '').trim();
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',

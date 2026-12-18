@@ -8,7 +8,9 @@ const SUPABASE_SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 // code, just a trigger to generate one and skip the review queue, since the
 // admin is personally vetting this signup in real time. Set/rotate it in
 // the Supabase dashboard; it's never present in any client-side code.
-const PARTNER_MASTER_CODE  = Deno.env.get('PARTNER_MASTER_CODE') ?? '';
+// Trimmed defensively — a pasted secret value in the dashboard can carry an
+// invisible trailing newline/space that would otherwise never match.
+const PARTNER_MASTER_CODE  = (Deno.env.get('PARTNER_MASTER_CODE') ?? '').trim();
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
