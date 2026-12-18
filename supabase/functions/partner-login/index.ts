@@ -129,7 +129,9 @@ serve(async (req) => {
       // A live snapshot of current active subscribers' contribution, not a
       // real paid-vs-owed ledger — there's no invoice/payment history
       // tracked anywhere yet to compute true all-time earnings.
-      total_earned = monthly_subscribers * 0.64 + annual_subscribers * 6.36 + lifetime_subscribers * 10.20;
+      // True 15% of the gross subscription price (rounded to the cent),
+      // matching what's advertised to partners — not 15% of net-of-fees.
+      total_earned = monthly_subscribers * 0.75 + annual_subscribers * 7.49 + lifetime_subscribers * 12.00;
     }
   }
 

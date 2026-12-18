@@ -87,6 +87,38 @@
   }
   .hero-stat-label { font-size: 13px; color: rgba(255,255,255,.6); margin-top: 2px; }
 
+  /* PITCH DETAIL — benefit cards + payout table, inside the hero */
+  .partner-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 16px; margin: 48px auto 0; max-width: 780px; text-align: left;
+  }
+  .partner-card {
+    background: rgba(255,255,255,.08);
+    border: 1px solid rgba(255,255,255,.12);
+    border-radius: var(--radius); padding: 22px 20px;
+  }
+  .partner-card-title { font-size: 14px; font-weight: 600; color: #fff; margin-bottom: 6px; }
+  .partner-card-desc { font-size: 13px; color: rgba(255,255,255,.65); line-height: 1.6; }
+  .payout-table {
+    width: 100%; border-collapse: collapse; margin: 32px auto 0; max-width: 780px;
+    background: rgba(255,255,255,.06); border-radius: var(--radius); overflow: hidden;
+    text-align: left;
+  }
+  .payout-table th {
+    background: rgba(255,255,255,.1); padding: 10px 16px;
+    text-align: left; font-size: 11px; font-weight: 600;
+    letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.6);
+  }
+  .payout-table td {
+    padding: 12px 16px; font-size: 13px; color: rgba(255,255,255,.8);
+    border-top: 1px solid rgba(255,255,255,.08);
+  }
+  .payout-table td strong { color: #fff; }
+  .payout-amt { font-family: Georgia, serif; font-size: 16px; font-weight: 700; color: var(--gold-light) !important; }
+  @media (max-width: 600px) {
+    .partner-grid { grid-template-columns: 1fr; }
+  }
+
   /* MAIN LAYOUT */
   .page-body { max-width: 780px; margin: 0 auto; padding: 60px 1.5rem 100px; }
 
@@ -262,6 +294,56 @@
       <div class="hero-stat-label">payout, automatic</div>
     </div>
   </div>
+
+  <div class="partner-grid">
+    <div class="partner-card">
+      <div class="partner-card-title">Zero cost, zero effort</div>
+      <div class="partner-card-desc">Hang the placard in your bar, pro shop, or cart staging area. That's the entire job. We handle everything else.</div>
+    </div>
+    <div class="partner-card">
+      <div class="partner-card-title">Passive income, every month</div>
+      <div class="partner-card-desc">Every time one of your golfers upgrades to Pro, you earn a cut. Monthly subscribers keep paying you every month.</div>
+    </div>
+    <div class="partner-card">
+      <div class="partner-card-title">Monthly reporting</div>
+      <div class="partner-card-desc">We send you a simple report: downloads, Pro conversions, and exactly how much you've earned. Transparent and automatic.</div>
+    </div>
+    <div class="partner-card">
+      <div class="partner-card-title">Your course, front and center</div>
+      <div class="partner-card-desc">Your course name appears on the TeeWager download page when a golfer scans your QR code. Built-in promotion.</div>
+    </div>
+  </div>
+
+  <table class="payout-table">
+    <thead>
+      <tr>
+        <th>Plan</th>
+        <th>User pays</th>
+        <th>Your course earns</th>
+        <th>When</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Monthly</strong></td>
+        <td>$4.99/mo</td>
+        <td class="payout-amt">$0.75/mo</td>
+        <td>Every month sub is active</td>
+      </tr>
+      <tr>
+        <td><strong>Annual</strong></td>
+        <td>$49.90/yr</td>
+        <td class="payout-amt">$7.49 upfront</td>
+        <td>Once per year at renewal</td>
+      </tr>
+      <tr>
+        <td><strong>Lifetime</strong></td>
+        <td>$79.99 once</td>
+        <td class="payout-amt">$12.00 once</td>
+        <td>One time per subscriber</td>
+      </tr>
+    </tbody>
+  </table>
 </section>
 
 <!-- FORM -->
@@ -522,7 +604,7 @@
         <p>The TeeWager Partner Course Program ("Program") allows eligible golf courses ("Partner") to earn referral commissions when golfers who access the TeeWager app via a Partner's unique QR code upgrade to a TeeWager Pro subscription. TeeWager ("Company") reserves the right to modify or terminate this Program at any time with 30 days written notice.</p>
 
         <h3>2. Commission Structure</h3>
-        <p>Partners earn 15% of net revenue collected from each Pro subscription attributed to their unique QR code. Commission is calculated on the net amount received by TeeWager after payment processor fees. Current rates: Monthly Pro ($4.99/mo) → $0.64/mo; Annual Pro ($49.90/yr) → $6.36/yr; Lifetime ($79.99 once) → $10.20 once.</p>
+        <p>Partners earn 15% of the gross subscription price for each Pro subscription attributed to their unique QR code. Current rates: Monthly Pro ($4.99/mo) → $0.75/mo; Annual Pro ($49.90/yr) → $7.49/yr; Lifetime ($79.99 once) → $12.00 once.</p>
 
         <h3>3. Attribution</h3>
         <p>A subscription is attributed to a Partner when a user scans the Partner's unique QR code, installs the app, and purchases a Pro subscription within 90 days of their first scan. Each QR code is unique to the Partner and must not be shared with other venues or parties.</p>
