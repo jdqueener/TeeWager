@@ -452,32 +452,6 @@
   .partner-section .section-eyebrow { color: rgba(255,255,255,.55); }
   .partner-section .section-title { color: #fff; }
   .partner-section .section-sub { color: rgba(255,255,255,.7); }
-  .partner-grid {
-    display: grid; grid-template-columns: 1fr 1fr;
-    gap: 16px; margin-top: 48px;
-  }
-  .partner-card {
-    background: rgba(255,255,255,.08);
-    border: 1px solid rgba(255,255,255,.12);
-    border-radius: var(--radius); padding: 22px 20px;
-  }
-  .partner-card-title { font-size: 14px; font-weight: 600; color: #fff; margin-bottom: 6px; }
-  .partner-card-desc { font-size: 13px; color: rgba(255,255,255,.65); line-height: 1.6; }
-  .payout-table {
-    width: 100%; border-collapse: collapse; margin-top: 32px;
-    background: rgba(255,255,255,.06); border-radius: var(--radius); overflow: hidden;
-  }
-  .payout-table th {
-    background: rgba(255,255,255,.1); padding: 10px 16px;
-    text-align: left; font-size: 11px; font-weight: 600;
-    letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.6);
-  }
-  .payout-table td {
-    padding: 12px 16px; font-size: 13px; color: rgba(255,255,255,.8);
-    border-top: 1px solid rgba(255,255,255,.08);
-  }
-  .payout-table td strong { color: #fff; }
-  .payout-amt { font-family: Georgia, serif; font-size: 16px; font-weight: 700; color: var(--gold-light) !important; }
 
   /* CTA FOOTER */
   .cta-section {
@@ -496,7 +470,6 @@
 
   /* RESPONSIVE */
   @media (max-width: 600px) {
-    .partner-grid { grid-template-columns: 1fr; }
     .price-card.featured { transform: scale(1); }
     .hero-actions { flex-direction: column; width: 100%; }
     .btn-primary, .btn-secondary { width: 100%; text-align: center; }
@@ -924,64 +897,6 @@
 
       <p style="margin-top:20px"><a href="/portal" style="color:rgba(255,255,255,.6);font-size:13px;text-decoration:underline">Already a partner? Log in to your portal</a></p>
     </div>
-
-    <!-- Partner content — revealed only after a valid code (above). -->
-    <div id="partner-content" style="display:none">
-      <div class="section-eyebrow">For golf courses</div>
-      <h2 class="section-title">A revenue stream that<br>hangs on your wall.</h2>
-      <p class="section-sub">Partner with TeeWager. We provide a branded placard with a unique QR code. Your golfers download the app. You earn 15% of every Pro subscription they sign up for — monthly, annual, and lifetime.</p>
-      <div class="partner-grid">
-        <div class="partner-card">
-          <div class="partner-card-title">Zero cost, zero effort</div>
-          <div class="partner-card-desc">Hang the placard in your bar, pro shop, or cart staging area. That's the entire job. We handle everything else.</div>
-        </div>
-        <div class="partner-card">
-          <div class="partner-card-title">Passive income, every month</div>
-          <div class="partner-card-desc">Every time one of your golfers upgrades to Pro, you earn a cut. Monthly subscribers keep paying you every month.</div>
-        </div>
-        <div class="partner-card">
-          <div class="partner-card-title">Monthly reporting</div>
-          <div class="partner-card-desc">We send you a simple report: downloads, Pro conversions, and exactly how much you've earned. Transparent and automatic.</div>
-        </div>
-        <div class="partner-card">
-          <div class="partner-card-title">Your course, front and center</div>
-          <div class="partner-card-desc">Your course name appears on the TeeWager download page when a golfer scans your QR code. Built-in promotion.</div>
-        </div>
-      </div>
-      <table class="payout-table">
-        <thead>
-          <tr>
-            <th>Plan</th>
-            <th>User pays</th>
-            <th>Your course earns</th>
-            <th>When</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><strong>Monthly</strong></td>
-            <td>$4.99/mo</td>
-            <td class="payout-amt">$0.75/mo</td>
-            <td>Every month sub is active</td>
-          </tr>
-          <tr>
-            <td><strong>Annual</strong></td>
-            <td>$49.90/yr</td>
-            <td class="payout-amt">$7.49 upfront</td>
-            <td>Once per year at renewal</td>
-          </tr>
-          <tr>
-            <td><strong>Lifetime</strong></td>
-            <td>$79.99 once</td>
-            <td class="payout-amt">$12.00 once</td>
-            <td>One time per subscriber</td>
-          </tr>
-        </tbody>
-      </table>
-      <div style="text-align:center;margin-top:32px">
-        <a id="partner-apply-link" href="/partner" class="btn-primary" style="display:inline-block;text-decoration:none">Complete your application</a>
-      </div>
-    </div> <!-- /partner-content -->
   </div>
 </section>
 
@@ -1029,10 +944,8 @@ async function checkPartnerCode() {
     });
     const data = await res.json().catch(() => ({ valid: false }));
     if (data.valid) {
-      document.getElementById('partner-gate').style.display = 'none';
-      document.getElementById('partner-content').style.display = 'block';
-      document.getElementById('partner-apply-link').href = `/partner?ref=${encodeURIComponent(code)}`;
-      sessionStorage.setItem('partner-unlocked-code', code);
+      window.location.href = `/partner?ref=${encodeURIComponent(code)}`;
+      return;
     } else {
       err.textContent = 'Code not recognized — try again, or request one below.';
       err.style.display = 'block';
@@ -1045,17 +958,6 @@ async function checkPartnerCode() {
     btn.textContent = 'Enter';
   }
 }
-
-// Re-unlock without a re-check if this tab already verified a code this
-// session (avoids re-hitting the function on every scroll/reload).
-(function () {
-  const saved = sessionStorage.getItem('partner-unlocked-code');
-  if (saved) {
-    document.getElementById('partner-gate').style.display = 'none';
-    document.getElementById('partner-content').style.display = 'block';
-    document.getElementById('partner-apply-link').href = `/partner?ref=${encodeURIComponent(saved)}`;
-  }
-})();
 
 function toggleCodeRequest() {
   const form = document.getElementById('code-request-form');
