@@ -82,7 +82,7 @@ serve(async (req) => {
       // (no PII) since this is purely for counts, not per-user display.
       const [partnersRes, profilesRes, fullProfilesRes] = await Promise.all([
         svc('partners?select=*&order=created_at.desc'),
-        svc('profiles?select=id,display_name,email,referred_by,is_pro,plan,created_at&referred_by=not.is.null'),
+        svc('profiles?select=id,display_name,email,referred_by,is_pro,plan,rounds_completed,created_at&referred_by=not.is.null'),
         svc('profiles?select=is_pro,plan,rounds_completed,referred_by'),
       ]);
       if (!partnersRes.ok || !profilesRes.ok || !fullProfilesRes.ok) {
