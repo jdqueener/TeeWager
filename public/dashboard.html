@@ -194,6 +194,11 @@
         <div class="stat-value" id="stat-sub-lifetime">—</div>
         <div class="stat-sub">one-time purchases</div>
       </div>
+      <div class="stat-card" id="stat-sub-other-card" style="display:none">
+        <div class="stat-label">Unclassified</div>
+        <div class="stat-value inactive-val" id="stat-sub-other">—</div>
+        <div class="stat-sub">pro, but no plan set</div>
+      </div>
       <div class="stat-card">
         <div class="stat-label">Total Active Subs</div>
         <div class="stat-value" id="stat-sub-total">—</div>
@@ -314,7 +319,7 @@ const PLAN_RATES = { monthly: 0.75, annual: 7.49, lifetime: 12.00 };
 
 let allPartners = [];
 let allProfiles = [];
-let subscriberTotals = { monthly: 0, annual: 0, lifetime: 0, total: 0 };
+let subscriberTotals = { monthly: 0, annual: 0, lifetime: 0, other: 0, total: 0 };
 let currentDrawerPartner = null;
 let sortKey = 'created_at';
 let sortDir = -1;
@@ -380,7 +385,7 @@ async function loadData() {
     const { partners, profiles, subscriberTotals: totals } = await adminApi('list');
     allPartners = partners;
     allProfiles = profiles;
-    subscriberTotals = totals || { monthly: 0, annual: 0, lifetime: 0, total: 0 };
+    subscriberTotals = totals || { monthly: 0, annual: 0, lifetime: 0, other: 0, total: 0 };
     populateStateFilter();
     updateStats();
     updateSubscriberStats();
@@ -418,6 +423,10 @@ function updateSubscriberStats() {
   document.getElementById('stat-sub-monthly').textContent  = subscriberTotals.monthly;
   document.getElementById('stat-sub-annual').textContent   = subscriberTotals.annual;
   document.getElementById('stat-sub-lifetime').textContent = subscriberTotals.lifetime;
+  if (subscriberTotals.other > 0) {
+    document.getElementById('stat-sub-other-card').style.display = '';
+    document.getElementById('stat-sub-other').textContent = subscriberTotals.other;
+  }
   document.getElementById('stat-sub-total').textContent    = subscriberTotals.total;
 }
 

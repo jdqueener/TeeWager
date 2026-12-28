@@ -93,10 +93,16 @@ serve(async (req) => {
         return json({ error: 'lookup failed', partnersStatus: partnersRes.status, partnersErr, profilesStatus: profilesRes.status, profilesErr }, 502);
       }
       const subscribers = await subscribersRes.json();
+      // is_pro can be true without a recognized plan value (e.g. granted some
+      // other way, or a row that predates plan tracking) — split those into
+      // "other" instead of silently folding them into total so the dashboard's
+      // breakdown always sums to the total shown.
+      const KNOWN_PLANS = ['monthly', 'annual', 'lifetime'];
       const subscriberTotals = {
         monthly:  subscribers.filter((p: { plan: string }) => p.plan === 'monthly').length,
         annual:   subscribers.filter((p: { plan: string }) => p.plan === 'annual').length,
         lifetime: subscribers.filter((p: { plan: string }) => p.plan === 'lifetime').length,
+        other:    subscribers.filter((p: { plan: string }) => !KNOWN_PLANS.includes(p.plan)).length,
         total:    subscribers.length,
       };
       return json({ partners: await partnersRes.json(), profiles: await profilesRes.json(), subscriberTotals });
