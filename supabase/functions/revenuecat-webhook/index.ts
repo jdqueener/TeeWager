@@ -29,6 +29,20 @@ async function setPro(userId: string, isPro: boolean, plan: string | null) {
     },
     body: JSON.stringify({ is_pro: isPro, ...(plan ? { plan } : {}) }),
   });
+  if (!isPro) return;
+  // Stamped once — the &converted_at=is.null filter means this only ever
+  // matches (and writes) the first GRANT event for a profile, so RENEWAL
+  // and the other grant events never overwrite it on later calls.
+  await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&converted_at=is.null`, {
+    method: 'PATCH',
+    headers: {
+      apikey: SUPABASE_SERVICE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=minimal',
+    },
+    body: JSON.stringify({ converted_at: new Date().toISOString() }),
+  });
 }
 
 const GRANT_EVENTS  = new Set(['INITIAL_PURCHASE', 'RENEWAL', 'PRODUCT_CHANGE', 'UNCANCELLATION', 'NON_RENEWING_PURCHASE', 'TRANSFER']);

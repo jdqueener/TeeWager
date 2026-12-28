@@ -23,6 +23,19 @@ async function grantPro(userId: string, plan: string | null) {
     },
     body: JSON.stringify({ is_pro: true, ...(plan ? { plan } : {}) }),
   });
+  // Stamped once — the &converted_at=is.null filter means this only ever
+  // matches (and writes) the first time a profile goes Pro, so renewals
+  // calling grantPro again never overwrite it.
+  await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&converted_at=is.null`, {
+    method: 'PATCH',
+    headers: {
+      'apikey': SUPABASE_SERVICE_KEY,
+      'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
+      'Content-Type': 'application/json',
+      'Prefer': 'return=minimal',
+    },
+    body: JSON.stringify({ converted_at: new Date().toISOString() }),
+  });
 }
 
 // The checkout session has no price-ID lookup table anywhere in this

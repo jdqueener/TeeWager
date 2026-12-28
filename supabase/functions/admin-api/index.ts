@@ -76,36 +76,62 @@ serve(async (req) => {
     // both used to hit /rest/v1/partners and /rest/v1/profiles directly with
     // the anon key, gated only by a client-side password check.
     case 'list': {
-      // subscribersRes is a separate, unfiltered (not just referred-by-a-
-      // partner) query so /dashboard can show real app-wide Pro subscriber
-      // totals — only plan/is_pro are selected (no PII) since this is
-      // purely for aggregate counts, not per-user display.
-      const [partnersRes, profilesRes, subscribersRes] = await Promise.all([
+      // fullProfilesRes is a separate, unfiltered (not just referred-by-a-
+      // partner) query so /dashboard can show real app-wide signup/trial/
+      // conversion totals — only the aggregate-relevant fields are selected
+      // (no PII) since this is purely for counts, not per-user display.
+      const [partnersRes, profilesRes, fullProfilesRes] = await Promise.all([
         svc('partners?select=*&order=created_at.desc'),
         svc('profiles?select=id,display_name,email,referred_by,is_pro,plan,created_at&referred_by=not.is.null'),
-        svc('profiles?select=plan&is_pro=eq.true'),
+        svc('profiles?select=is_pro,plan,rounds_completed,referred_by'),
       ]);
-      if (!partnersRes.ok || !profilesRes.ok || !subscribersRes.ok) {
+      if (!partnersRes.ok || !profilesRes.ok || !fullProfilesRes.ok) {
         const partnersErr = partnersRes.ok ? null : await partnersRes.text();
         const profilesErr = profilesRes.ok ? null : await profilesRes.text();
-        const subscribersErr = subscribersRes.ok ? null : await subscribersRes.text();
-        console.error('list lookup failed', { partnersStatus: partnersRes.status, partnersErr, profilesStatus: profilesRes.status, profilesErr, subscribersStatus: subscribersRes.status, subscribersErr });
+        const fullProfilesErr = fullProfilesRes.ok ? null : await fullProfilesRes.text();
+        console.error('list lookup failed', { partnersStatus: partnersRes.status, partnersErr, profilesStatus: profilesRes.status, profilesErr, fullProfilesStatus: fullProfilesRes.status, fullProfilesErr });
         return json({ error: 'lookup failed', partnersStatus: partnersRes.status, partnersErr, profilesStatus: profilesRes.status, profilesErr }, 502);
       }
-      const subscribers = await subscribersRes.json();
+      const fullProfiles: { is_pro: boolean; plan: string | null; rounds_completed: number | null; referred_by: string | null }[] = await fullProfilesRes.json();
+
       // is_pro can be true without a recognized plan value (e.g. granted some
       // other way, or a row that predates plan tracking) — split those into
-      // "other" instead of silently folding them into total so the dashboard's
-      // breakdown always sums to the total shown.
+      // "other" instead of silently folding them into total so breakdowns
+      // always sum to the total shown.
       const KNOWN_PLANS = ['monthly', 'annual', 'lifetime'];
-      const subscriberTotals = {
-        monthly:  subscribers.filter((p: { plan: string }) => p.plan === 'monthly').length,
-        annual:   subscribers.filter((p: { plan: string }) => p.plan === 'annual').length,
-        lifetime: subscribers.filter((p: { plan: string }) => p.plan === 'lifetime').length,
-        other:    subscribers.filter((p: { plan: string }) => !KNOWN_PLANS.includes(p.plan)).length,
-        total:    subscribers.length,
+      const TRIAL_ROUNDS = 3;
+      function computeFunnel(rows: typeof fullProfiles) {
+        const free = rows.filter((r) => !r.is_pro);
+        const pro  = rows.filter((r) => r.is_pro);
+        return {
+          total: rows.length,
+          free: {
+            total: free.length,
+            // "in trial" vs. "hit the free-round limit without converting" —
+            // rounds_completed isn't reset on upgrade, so this can only be
+            // read for still-free users, not as history of past conversions.
+            in_trial:  free.filter((r) => (r.rounds_completed ?? 0) < TRIAL_ROUNDS).length,
+            hit_limit: free.filter((r) => (r.rounds_completed ?? 0) >= TRIAL_ROUNDS).length,
+          },
+          pro: {
+            total:    pro.length,
+            monthly:  pro.filter((r) => r.plan === 'monthly').length,
+            annual:   pro.filter((r) => r.plan === 'annual').length,
+            lifetime: pro.filter((r) => r.plan === 'lifetime').length,
+            other:    pro.filter((r) => !KNOWN_PLANS.includes(r.plan ?? '')).length,
+          },
+        };
+      }
+      const funnel = {
+        all:      computeFunnel(fullProfiles),
+        referred: computeFunnel(fullProfiles.filter((r) => !!r.referred_by)),
       };
-      return json({ partners: await partnersRes.json(), profiles: await profilesRes.json(), subscriberTotals });
+      // subscriberTotals is the same pro/plan breakdown the dashboard's
+      // existing "App Subscribers" cards already read — now a view into the
+      // single fullProfiles query above rather than its own separate fetch.
+      const subscriberTotals = { ...funnel.all.pro };
+
+      return json({ partners: await partnersRes.json(), profiles: await profilesRes.json(), subscriberTotals, funnel });
     }
 
     // Generic partial update, used for status, notes, outreach fields, contact

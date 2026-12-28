@@ -30,6 +30,19 @@ async function grantPro(userId: string, plan: string | null) {
     },
     body: JSON.stringify({ is_pro: true, ...(plan ? { plan } : {}) }),
   });
+  // Stamped once — the &converted_at=is.null filter means this only ever
+  // matches (and writes) the first time a profile goes Pro, so this fast
+  // path firing again (or the webhook firing after it) never overwrites it.
+  await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&converted_at=is.null`, {
+    method: 'PATCH',
+    headers: {
+      apikey: SUPABASE_SERVICE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=minimal',
+    },
+    body: JSON.stringify({ converted_at: new Date().toISOString() }),
+  });
 }
 
 // Called by the app immediately after a native (RevenueCat) purchase

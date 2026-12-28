@@ -53,6 +53,8 @@
   .status-tab { padding: 7px 18px; border-radius: 50px; border: 1.5px solid #E0E0D8; background: #fff; font-size: 13px; font-weight: 600; color: #555; cursor: pointer; }
   .status-tab.active { background: #1A4A2E; border-color: #1A4A2E; color: #fff; }
   .status-tab.inactive-tab.active { background: #6B7280; border-color: #6B7280; }
+  .funnel-tab { padding: 7px 18px; border-radius: 50px; border: 1.5px solid #E0E0D8; background: #fff; font-size: 13px; font-weight: 600; color: #555; cursor: pointer; }
+  .funnel-tab.active { background: #1A4A2E; border-color: #1A4A2E; color: #fff; }
 
   /* Controls */
   .controls { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
@@ -206,6 +208,37 @@
       </div>
     </div>
 
+    <!-- Signup & conversion funnel — current-state snapshot (not a
+         time-series: converted_at exists going forward but isn't backfilled
+         for past conversions, so this reads live counts, not cohort trends). -->
+    <div class="stats-section-label">Signup &amp; Conversion Funnel</div>
+    <div class="status-tabs" style="margin-bottom:14px;">
+      <button class="funnel-tab active" onclick="setFunnelView('all', this)">All Signups</button>
+      <button class="funnel-tab" onclick="setFunnelView('referred', this)">Partner-Referred Only</button>
+    </div>
+    <div class="stats-row" style="margin-bottom:28px;">
+      <div class="stat-card">
+        <div class="stat-label">Total Signups</div>
+        <div class="stat-value" id="stat-funnel-total">—</div>
+        <div class="stat-sub" id="stat-funnel-total-sub">everyone who's signed up</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">In Free Trial</div>
+        <div class="stat-value" id="stat-funnel-in-trial">—</div>
+        <div class="stat-sub">under 3 rounds played</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Hit Free Limit</div>
+        <div class="stat-value inactive-val" id="stat-funnel-hit-limit">—</div>
+        <div class="stat-sub">3+ rounds, still free</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Converted to Pro</div>
+        <div class="stat-value" id="stat-funnel-converted">—</div>
+        <div class="stat-sub" id="stat-funnel-rate">— conversion rate</div>
+      </div>
+    </div>
+
     <!-- Win-back note -->
     <div class="winback-note" id="winback-note">
       ⚠️ Viewing <strong id="winback-count">0</strong> inactive partners — consider a win-back campaign. Review their notes below and reach out via the CRM.
@@ -320,6 +353,9 @@ const PLAN_RATES = { monthly: 0.75, annual: 7.49, lifetime: 12.00 };
 let allPartners = [];
 let allProfiles = [];
 let subscriberTotals = { monthly: 0, annual: 0, lifetime: 0, other: 0, total: 0 };
+const EMPTY_FUNNEL_SEGMENT = { total: 0, free: { total: 0, in_trial: 0, hit_limit: 0 }, pro: { total: 0, monthly: 0, annual: 0, lifetime: 0, other: 0 } };
+let funnelData = { all: EMPTY_FUNNEL_SEGMENT, referred: EMPTY_FUNNEL_SEGMENT };
+let funnelView = 'all';
 let currentDrawerPartner = null;
 let sortKey = 'created_at';
 let sortDir = -1;
@@ -382,13 +418,15 @@ window.addEventListener('pageshow', function(e) {
 async function loadData() {
   document.getElementById('table-body').innerHTML = '<tr><td colspan="7" class="loading">Loading…</td></tr>';
   try {
-    const { partners, profiles, subscriberTotals: totals } = await adminApi('list');
+    const { partners, profiles, subscriberTotals: totals, funnel } = await adminApi('list');
     allPartners = partners;
     allProfiles = profiles;
     subscriberTotals = totals || { monthly: 0, annual: 0, lifetime: 0, other: 0, total: 0 };
+    funnelData = funnel || { all: EMPTY_FUNNEL_SEGMENT, referred: EMPTY_FUNNEL_SEGMENT };
     populateStateFilter();
     updateStats();
     updateSubscriberStats();
+    updateFunnelStats();
     renderTable();
     document.getElementById('last-updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
   } catch(e) {
@@ -428,6 +466,24 @@ function updateSubscriberStats() {
     document.getElementById('stat-sub-other').textContent = subscriberTotals.other;
   }
   document.getElementById('stat-sub-total').textContent    = subscriberTotals.total;
+}
+
+function updateFunnelStats() {
+  const seg = funnelData[funnelView] || EMPTY_FUNNEL_SEGMENT;
+  document.getElementById('stat-funnel-total').textContent     = seg.total;
+  document.getElementById('stat-funnel-total-sub').textContent = funnelView === 'referred' ? 'referred by a partner' : "everyone who's signed up";
+  document.getElementById('stat-funnel-in-trial').textContent   = seg.free.in_trial;
+  document.getElementById('stat-funnel-hit-limit').textContent  = seg.free.hit_limit;
+  document.getElementById('stat-funnel-converted').textContent = seg.pro.total;
+  const rate = seg.total > 0 ? (100 * seg.pro.total / seg.total).toFixed(1) : '0.0';
+  document.getElementById('stat-funnel-rate').textContent = rate + '% conversion rate';
+}
+
+function setFunnelView(view, btn) {
+  funnelView = view;
+  document.querySelectorAll('.funnel-tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  updateFunnelStats();
 }
 
 function populateStateFilter() {
