@@ -3,7 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, Linking, Image, Ac
 import { colors, spacing, radius, shadow } from '../utils/theme';
 import { captureQrLead } from '../utils/referral';
 
-const APP_STORE_URL    = 'https://apps.apple.com/app/id6798003494';
+const APP_STORE_URL    = 'https://apps.apple.com/us/app/teewager/id6798003494';
 const GOOGLE_PLAY_URL  = 'https://play.google.com/store/apps/details?id=io.teewager.app';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
